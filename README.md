@@ -19,6 +19,9 @@ Einzelheiten:
 1. Gegenstand groß in den Kreis halten oder hinstellen. Viel Licht.
 2. Auf **Start** tippen und ihn langsam in der Hand drehen, oder langsam um ihn
    herumgehen. Die App macht die Bilder von selbst.
+   Eilig? Beim **Tempo** „Schnell“ wählen: einmal herum in 10 oder 20 Sekunden. Die App
+   sieht sich bis zu 20 Bilder pro Sekunde an und sucht danach die aus, die in gleichen Schritten
+   um den Gegenstand führen (Drehsensor, sonst Bildveränderung), jeweils das schärfste.
 3. Alle Seiten zeigen. Zum Umgreifen auf **Pause** tippen. Die Hand wird erkannt und
    nicht mitgebaut.
 4. **3D-Modell erstellen**.
@@ -85,6 +88,7 @@ Plain JavaScript without a build step. Serve the folder with any web server, e.g
 | --- | --- |
 | `js/app.js` | User interface, photo import, camera |
 | `js/capture.js` | Hands-free shutter |
+| `js/pick.js` | Chooses the pictures of a quick recording |
 | `js/photos.js`, `js/frames.js` | Loading photos; picking sharp pictures from camera or video |
 | `js/look.js`, `js/hands.js` | The networks that recognise the object and the hand holding it |
 | `js/recognise.js`, `js/recognise-worker.js` | Runs it in the background |
@@ -115,7 +119,8 @@ collection. They are not part of this repository.
 When adding a file, also list it in `sw.js` and raise the cache number there.
 
 Test (needs Playwright with Chromium): `node test/e2e.mjs`.
-Free photos: `node test/free.mjs [picture.png] [plain | number of motifs] [later]` (fewer motifs are harder; `later`: a few photos added afterwards). What people see meanwhile: `node test/making.mjs`. Automatic pictures and video: `node test/film.mjs camera|file` (`camera picture.png poor`: is there a warning in time?). A sliding plate: `node test/slip.mjs`. Hollows (Node only): `node test/depth.mjs`. Being closed midway: `node test/resume.mjs`. Recognition that fails to load: `node test/blind.mjs`. Round, shiny and clear things (Node only): `node test/round.mjs`. Plain things without a pattern (Node only): `node test/looks.mjs`; thin ones: `node test/thin.mjs`. What the app advises for them, a newspaper: `node test/news.mjs`. A cup turned by hand in large steps: `node test/cup.mjs`. A recognition that gets stuck, and giving up: `node test/stuck.mjs`. Graphics chip: `node test/gpu.mjs`. Bad input (Node only): `node test/robust.mjs`. Loose pieces no photo shows (Node only): `node test/phantom.mjs`. Outlines that show only a part, like the picture on a box (Node only): `node test/parts.mjs`. Photos lost by a slip, a bad file or a tap at the wrong moment, and starting without a network: `node test/keep.mjs`
+Choice of pictures (Node only): `node test/pick.mjs`.
+Free photos: `node test/free.mjs [picture.png] [plain | number of motifs] [later]` (fewer motifs are harder; `later`: a few photos added afterwards). What people see meanwhile: `node test/making.mjs`. Automatic pictures and video: `node test/film.mjs camera|quick|file` (`camera picture.png poor`: is there a warning in time?). A sliding plate: `node test/slip.mjs`. Hollows (Node only): `node test/depth.mjs`. Being closed midway: `node test/resume.mjs`. Recognition that fails to load: `node test/blind.mjs`. Round, shiny and clear things (Node only): `node test/round.mjs`. Plain things without a pattern (Node only): `node test/looks.mjs`; thin ones: `node test/thin.mjs`. What the app advises for them, a newspaper: `node test/news.mjs`. A cup turned by hand in large steps: `node test/cup.mjs`. A recognition that gets stuck, and giving up: `node test/stuck.mjs`. Graphics chip: `node test/gpu.mjs`. Bad input (Node only): `node test/robust.mjs`. Loose pieces no photo shows (Node only): `node test/phantom.mjs`. Outlines that show only a part, like the picture on a box (Node only): `node test/parts.mjs`. Photos lost by a slip, a bad file or a tap at the wrong moment, and starting without a network: `node test/keep.mjs`
 
 Which algorithms could help with what is collected in [ALGORITHMEN.md](ALGORITHMEN.md) (German).
 

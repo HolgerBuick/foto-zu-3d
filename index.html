@@ -50,6 +50,7 @@
         <ol>
           <li>Halte den Gegenstand groß in den Kreis oder stelle ihn hin. Viel Licht!</li>
           <li>Tippe auf „Start“ und drehe ihn <b>langsam</b> in der Hand, oder gehe langsam um ihn herum. Es piept bei jedem Bild.</li>
+          <li>Eilig? Wähle beim „Tempo“ „Schnell“: Die App sieht bis zu 20 Bilder pro Sekunde an und sucht danach die aus, die in gleichen Schritten um den Gegenstand führen, jeweils das schärfste. Dafür braucht es viel Licht, sonst verwischt alles.</li>
           <li>Zeige alle Seiten, auch oben und unten. Zum Umgreifen auf „Pause“ tippen.</li>
           <li>Halte ihn am Rand und wechsle den Griff, damit die Finger nicht immer dasselbe verdecken.</li>
         </ol>
@@ -150,6 +151,9 @@
         <label class="check"><input id="auto" type="checkbox" checked> Automatisch auslösen</label>
         <label>Fotos <select id="count"><option>16</option><option selected>24</option><option>36</option><option>50</option></select></label>
       </div>
+      <label id="paceField" class="field">Tempo
+        <select id="pace"><option value="0" selected>Langsam (ein Bild nach dem anderen)</option><option value="10">Schnell: einmal herum in 10 Sekunden</option><option value="20">Schnell: einmal herum in 20 Sekunden</option></select>
+      </label>
       <button id="shoot" class="primary wide">Foto machen</button>
       <div class="buttons">
         <button id="undo">Letztes löschen</button>

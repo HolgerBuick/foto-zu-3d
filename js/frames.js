@@ -18,7 +18,7 @@ function glance(image, w, h) {
       sharp += (4 * grey[i] - grey[i - 1] - grey[i + 1] - grey[i - width] - grey[i + width]) ** 2;
     }
   }
-  return { grey, sharp };
+  return { grey, sharp, width, height };
 }
 
 const difference = (a, b) => (a && b ? a.grey.reduce((s, v, i) => s + Math.abs(v - b.grey[i]), 0) / a.grey.length : Infinity);
@@ -26,11 +26,17 @@ const CHANGE = 3.5; // of 255, on average
 
 // Watches a running video and calls onPicture(large) about every `pause` ms with
 // the sharpest picture of that time, if anything changed. onBlur: moving too fast.
-export function watchForPictures(video, onPicture, onBlur, pause = 650) {
+// timing() is asked each time: { every: ms between two looks, pause, all: none is left
+// out, the choice is made later }. onPicture(large, { grey, sharp, width, height }).
+// Returns { stop(), restart(): forget what was seen before now, moving() }.
+export function watchForPictures(video, onPicture, onBlur, timing = () => ({ every: 110, pause: 650 })) {
   let best = null;
   let last = null;
   let since = performance.now();
-  const timer = setInterval(() => {
+  let timer = 0;
+  const look = () => {
+    const { every, pause, all } = timing();
+    timer = setTimeout(look, every);
     const { videoWidth: w, videoHeight: h } = video;
     if (!w) return;
     const now = glance(video, w, h);
@@ -38,17 +44,23 @@ export function watchForPictures(video, onPicture, onBlur, pause = 650) {
     if (performance.now() - since < pause) return;
     const { large, ...seen } = best;
     best = null;
-    since = performance.now();
-    if (difference(seen, last) < CHANGE) return;
-    if (last && seen.sharp < last.sharp * 0.3) {
+    // In step with the pause, however long a single look takes.
+    since = Math.max(since + pause, performance.now() - every);
+    if (!all && difference(seen, last) < CHANGE) return;
+    if (!all && last && seen.sharp < last.sharp * 0.3) {
       last.sharp *= 0.8; // perhaps this side is just plainer
       onBlur();
       return;
     }
     last = seen;
-    onPicture(large);
-  }, 110);
-  return { stop: () => clearInterval(timer), moving: () => false };
+    onPicture(large, seen);
+  };
+  look();
+  const restart = () => {
+    best = null;
+    since = performance.now();
+  };
+  return { stop: () => clearTimeout(timer), restart, moving: () => false };
 }
 
 // Good pictures from a video file, one after the other; tell(share) reports progress.

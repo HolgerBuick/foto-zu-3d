@@ -1,5 +1,6 @@
 // The camera taking pictures by itself while something is turned in front of it,
-// and the same from a video file. Usage: node test/film.mjs camera|file [picture.png] [poor]
+// and the same from a video file. Usage: node test/film.mjs camera|quick|file [picture.png] [poor]
+// quick: the same turns in 10 seconds, the app keeps the best of what it sees
 import assert from 'node:assert/strict';
 import { address, chromium, server } from './serve.mjs';
 
@@ -25,7 +26,7 @@ try {
     window.begin = () => (from = performance.now());
     window.film = canvas.captureStream(15);
     navigator.mediaDevices.getUserMedia = async () => window.film;
-  }, [way === 'camera' ? 32 : 16, fewer ? 0 : 260]);
+  }, [{ camera: 32, quick: 10, file: 16 }[way], fewer ? 0 : 260]);
   if (way === 'camera') {
     await page.click('#cameraFree');
     await page.waitForSelector('#capture[open]');
@@ -40,6 +41,19 @@ try {
       console.log('ok');
       process.exit(0);
     }
+    await page.click('#done');
+  } else if (way === 'quick') {
+    await page.click('#cameraFree');
+    await page.waitForSelector('#capture[open]');
+    await page.selectOption('#count', '36');
+    await page.selectOption('#pace', '10');
+    if (process.argv[3]) await page.screenshot({ path: process.argv[3].replace('.png', '-live.png') });
+    const from = Date.now();
+    await page.click('#shoot');
+    await page.evaluate(() => window.begin());
+    await page.waitForFunction(() => /ausgesucht/.test(document.getElementById('hint').textContent), null, { timeout: 40000 });
+    console.log(await page.textContent('#hint'), (Date.now() - from) / 1000, 's');
+    assert.equal(await page.textContent('#ringText'), '36/36', 'all pictures wanted');
     await page.click('#done');
   } else {
     const data = await page.evaluate(async () => {

@@ -8,6 +8,7 @@ import { lookOf, toGlb, withLook } from './glb.js';
 import { abandon, atOnce, lookAgain, onLoading, oneByOne, recognise, warmUp, releaseRecogniser } from './recognise.js';
 import { watchForStillness, beep } from './capture.js';
 import * as making from './making.js';
+import { pick } from './pick.js';
 import { zip } from './zip.js';
 import { overview } from './report.js';
 import { watchLinks } from './live.js';
@@ -31,6 +32,7 @@ let viewer = null;
 let glb = null; // the model on display
 let stream = null;
 let tilt = null; // degrees the camera looks down, from the motion sensor
+let heading = null; // degrees the camera has turned around the upright, from the same
 let watcher = null;
 let wakeLock = null;
 let replaced = null; // { rounds, zoom } that come back if the camera takes no photo
@@ -523,9 +525,14 @@ for (const id of [...SETTINGS, 'method']) $(id).addEventListener('change', save)
 
 // ---------- Camera ----------
 
-function onTilt({ beta, gamma }) {
+function onTilt({ alpha, beta, gamma }) {
   if (beta === null || gamma === null) return;
   const rad = Math.PI / 180;
+  // Where the back camera looks, seen from above.
+  if (alpha !== null) {
+    const [a, b, c] = [alpha * rad, beta * rad, gamma * rad];
+    heading = Math.atan2(-Math.cos(a) * Math.sin(c) - Math.sin(a) * Math.sin(b) * Math.cos(c), -Math.sin(a) * Math.sin(c) + Math.cos(a) * Math.sin(b) * Math.cos(c)) / rad;
+  }
   tilt = Math.asin(Math.cos(beta * rad) * Math.cos(gamma * rad)) / rad;
 }
 
@@ -539,14 +546,18 @@ function hint(problem) {
   const taken = photos.length + undeveloped;
   const full = taken >= wanted;
   const auto = $('auto').checked;
+  $('paceField').hidden = !free || !auto;
   let text;
   if (needsEmpty()) text = 'Zuerst der leere Teller, ohne Gegenstand. Tippe auf „Foto machen“.';
   else if (full) text = free ? 'Genug Fotos. Tippe auf „Fertig“.' : 'Einmal ganz herum. Tippe auf „Fertig“.';
   else if (free && !running && auto) {
     text = taken
       ? 'Pause. Du kannst jetzt umgreifen. Dann „Weiter“.'
-      : 'Gegenstand groß in den Kreis halten und auf „Start“ tippen. Dann langsam drehen oder langsam darum herumgehen.';
-  } else if (free) text = 'Langsam weiterdrehen und alle Seiten zeigen. Finger möglichst nur am Rand.';
+      : quick()
+        ? `Gegenstand groß in den Kreis und auf „Start“ tippen. Dann in ${quick()} Sekunden einmal darum herum.`
+        : 'Gegenstand groß in den Kreis halten und auf „Start“ tippen. Dann langsam drehen oder langsam darum herumgehen.';
+  } else if (free && quick()) text = `Jetzt gleichmäßig einmal herum, in ${quick()} Sekunden.`;
+  else if (free) text = 'Langsam weiterdrehen und alle Seiten zeigen. Finger möglichst nur am Rand.';
   else if (!taken) {
     text = round === rounds[0]
       ? 'Handy anlehnen, Gegenstand in den Kreis stellen. Dann „Foto machen“.'
@@ -562,6 +573,7 @@ function hint(problem) {
   $('ring').style.setProperty('--part', Math.min(1, taken / wanted));
   $('shoot').textContent = !free || !auto ? 'Foto machen' : running ? 'Pause' : taken ? 'Weiter' : 'Start';
   $('shoot').disabled = full;
+  if (burst) showTime();
   $('undo').disabled = !taken && !round.background;
 }
 
@@ -570,6 +582,90 @@ function hint(problem) {
 let developing = Promise.resolve();
 let undeveloped = 0;
 let running = false; // free: pictures are being taken by themselves
+
+// Quick: so many seconds for all pictures of a free recording, 0: at leisure. Then the
+// camera is looked at up to 20 times a second, some three times as many pictures are
+// put aside as wanted, and afterwards those are chosen that go around in equal steps.
+const SPARE = 3;
+const quick = () => (round?.kind === 'free' && $('auto').checked ? Number($('pace').value) : 0);
+const timing = () => (quick()
+  ? { every: 50, pause: (quick() * 1000) / Number($('count').value) / SPARE, all: true }
+  : { every: 110, pause: 650 });
+let burst = null; // the quick recording going on: { shots, from, long, left, timer, ticks }
+
+function setRunning(on) {
+  running = on;
+  $('pace').disabled = on;
+  $('count').disabled = on;
+  if (!on) return choose();
+  watcher?.restart?.();
+  if (!quick()) return;
+  const wanted = Number($('count').value);
+  const left = Math.max(1, wanted - round.photos.length - undeveloped);
+  const long = (quick() * 1000 * left) / wanted;
+  burst = {
+    shots: [],
+    from: performance.now(),
+    long,
+    left,
+    timer: setTimeout(() => {
+      setRunning(false);
+      beep(1320);
+      hint();
+    }, long),
+    ticks: setInterval(showTime, 200),
+  };
+  showTime();
+}
+
+function showTime() {
+  const gone = Math.min(1, (performance.now() - burst.from) / burst.long);
+  $('ringText').textContent = `${Math.ceil(((1 - gone) * burst.long) / 1000)} s`;
+  $('ring').style.setProperty('--part', gone);
+}
+
+// Puts a picture of a quick recording aside; compressed, or memory would not do.
+function collect(large, seen) {
+  const shot = { ...seen, heading, blob: null };
+  burst.shots.push(shot);
+  shot.blob = encode(large.canvas, 0.92).catch((error) => (console.warn(error), null));
+}
+
+// The quick recording is over: of what was put aside, keep the best.
+function choose() {
+  if (!burst) return;
+  const { shots, from, long, left, timer, ticks } = burst;
+  burst = null;
+  clearTimeout(timer);
+  clearInterval(ticks);
+  // Stopped early? Then only as many as the time gone by is worth.
+  const share = Math.min(1, (performance.now() - from) / (long - 100));
+  const chosen = pick(shots, Math.ceil(left * share));
+  const r = round;
+  undeveloped += chosen.length;
+  developing = developing.then(async () => {
+    const taken = [];
+    for (const i of chosen) {
+      try {
+        const image = await createImageBitmap(await shots[i].blob);
+        const photo = await develop(shrink(image, image.width, image.height));
+        image.close();
+        r.photos.push(photo);
+        taken.push(photo);
+        if (r.photos.length === 1) navigator.storage?.persist?.();
+      } catch (error) {
+        console.warn(error);
+      }
+      undeveloped--;
+    }
+    save();
+    if (round === r && $('capture').open) hint(`${r.photos.length} Fotos, aus ${shots.length} Bildern ausgesucht. Tippe auf „Fertig“${r.photos.length < Number($('count').value) ? ', oder auf „Weiter“ für mehr' : ''}.`);
+    // Only now, one after the other: does each show the object, and do they fit together?
+    (async () => {
+      for (const photo of taken) await check(photo, r, true);
+    })().catch(console.warn);
+  });
+}
 
 // picture: from shrink(), or whatever the camera shows now
 function shoot(automatic, picture) {
@@ -584,11 +680,11 @@ function shoot(automatic, picture) {
   const large = picture ?? shrink($('video'), $('video').videoWidth, $('video').videoHeight);
   undeveloped++;
   r.tilt ??= tilt;
+  const last = !empty && taken + 1 >= wanted;
   $('flash').classList.remove('on');
   void $('flash').offsetWidth; // restart the animation
   $('flash').classList.add('on');
-  const last = !empty && taken + 1 >= wanted;
-  if (last) running = false;
+  if (last && running) setRunning(false);
   beep(last ? 1320 : 880);
   if (!empty) hint();
   developing = developing.then(async () => {
@@ -647,7 +743,7 @@ async function photograph(index, kind, again = false) {
   try {
     // iPhones ask for permission, which must happen directly after the tap.
     await window.DeviceOrientationEvent?.requestPermission?.().catch(() => {});
-    tilt = null;
+    tilt = heading = null;
     window.addEventListener('deviceorientation', onTilt);
     stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1440 } },
@@ -678,13 +774,13 @@ async function photograph(index, kind, again = false) {
       throw error;
     }
     replaced = again ? null : { rounds: kept, zoom };
-    running = false;
+    setRunning(false);
     hint();
     $('links').hidden = true;
     if (free) links = watchLinks(showLinks);
     $('capture').showModal();
     watcher = free
-      ? watchForPictures($('video'), (picture) => shoot(true, picture), () => running && hint('Zu schnell, die Bilder verwischen. Bitte langsamer.'))
+      ? watchForPictures($('video'), (picture, seen) => (burst ? collect(picture, seen) : shoot(true, picture)), () => running && hint('Zu schnell, die Bilder verwischen. Bitte langsamer.'), timing)
       : watchForStillness($('video'), () => shoot(true));
     round.planned = Number($('count').value);
     stayAwake();
@@ -724,7 +820,7 @@ function stopCamera() {
 $('shoot').onclick = () => {
   if (round.kind === 'free' && $('auto').checked) {
     beep(660); // the tap also switches the sound on
-    running = !running;
+    setRunning(!running);
     hint();
   } else shoot(false);
 };
@@ -736,9 +832,10 @@ $('undo').onclick = async () => {
   hint();
 };
 $('auto').onchange = () => {
-  running = false;
+  setRunning(false);
   hint();
 };
+$('pace').onchange = () => hint();
 $('count').onchange = () => {
   round.planned = Number($('count').value);
   save();
@@ -746,7 +843,7 @@ $('count').onchange = () => {
 };
 $('done').onclick = () => $('capture').close();
 $('capture').onclose = async () => {
-  running = false;
+  setRunning(false);
   stopCamera();
   await developing;
   const wanted = Number($('count').value);
