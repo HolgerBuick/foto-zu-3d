@@ -429,12 +429,16 @@ function fail(error) {
   $('status').scrollIntoView({ block: 'center' });
 }
 
+// A new first round takes the place of all photos: ask, unless there is nothing to lose.
+const mayReplace = () => !rounds.some((r) => r.photos.length && !r.example)
+  || confirm('Die neuen Fotos ersetzen deine bisherigen. Fertige Modelle bleiben erhalten. Fortfahren?');
+
 for (const [id, index] of [['files', 0], ['files2', 1]]) {
   $(id).onchange = async ({ target }) => {
     // Phones name photos in the order they were taken.
     const files = [...target.files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }) || a.lastModified - b.lastModified);
     target.value = '';
-    if (!files.length) return;
+    if (!files.length || (!index && !mayReplace())) return;
     const loaded = [];
     let film = false;
     let unreadable = 0;
@@ -635,6 +639,7 @@ async function check(photo, r, automatic) {
 
 // again: add to the photos of the last round instead of starting a new one
 async function photograph(index, kind, again = false) {
+  if (!index && !again && !mayReplace()) return;
   const free = kind === 'free';
   const zoom = $('zoom').value;
   for (const id of STARTERS) $(id).disabled = true;

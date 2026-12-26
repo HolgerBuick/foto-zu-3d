@@ -45,6 +45,23 @@ try {
   assert.doesNotMatch(await page.textContent('#status'), /nicht laden/);
   console.log('tapped while looking');
 
+  // New photos would take the place of these: asked first.
+  let asked = 0;
+  page.on('dialog', () => asked++);
+  await page.setInputFiles('#files', files.slice(0, 3));
+  await page.click('#cameraFree');
+  await page.click('#camera');
+  await page.waitForTimeout(500);
+  assert.equal(asked, 3);
+  assert.equal(await page.locator('#capture[open]').count(), 0);
+  await thumbs(9);
+  confirm = true;
+  await page.setInputFiles('#files', files.slice(0, 3));
+  await thumbs(3);
+  await page.setInputFiles('#files', files);
+  await thumbs(9);
+  console.log('asked before replacing');
+
   // Opening the camera and closing it again without a photo keeps what there was,
   // even when something is stored while the camera is open.
   await page.click('#cameraFree');
@@ -69,6 +86,7 @@ try {
   console.log('one damaged photo');
 
   // Discarding asks first.
+  confirm = false;
   await page.click('#clear');
   await thumbs(8);
   confirm = true;

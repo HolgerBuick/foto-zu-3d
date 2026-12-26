@@ -59,6 +59,7 @@ try {
   await page.click('#preview'); // recognition has to come back after giving up its memory
   await page.waitForFunction(() => /Nur der Gegenstand/.test(document.getElementById('previewNote').textContent), null, { timeout: 20000 });
 
+  page.once('dialog', (d) => d.accept()); // these photos would be replaced
   await page.click('#camera');
   await page.waitForSelector('#capture[open]', { timeout: 20000 });
   await page.waitForFunction(() => document.getElementById('video').videoWidth);
