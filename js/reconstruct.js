@@ -86,7 +86,7 @@ async function findCameras(rounds, options, progress, crew) {
   }
   const { scene: free, clues } = await arrange(rounds, options, progress, crew);
   if (free?.fit > 0.8 && free.report.spread < NARROW && !steep(free.report)) {
-    problem = new Error(`Die Fotos zeigen den Gegenstand fast nur von einer Seite (ungefähr ${Math.round(free.report.spread / 5) * 5}° statt 360°). Geh einmal ganz um ihn herum, oder drehe ihn einmal ganz.`);
+    problem = new Error(`Die App erkennt nur Aufnahmen von einer Seite (ungefähr ${Math.round(free.report.spread / 5) * 5}° statt 360°). Hast du nicht alle Seiten gezeigt, geh einmal ganz um ihn herum. Hast du das schon, konnte sie das Drehen nicht erkennen, weil er glänzt oder rundherum fast gleich aussieht: Stelle ihn dann auf eine Zeitung und geh mit dem Handy langsam darum herum.`);
     throw Object.assign(problem, { clues });
   }
   if (free?.report.cut > 0.6) {
