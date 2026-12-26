@@ -364,6 +364,9 @@ function standing({ kind, photos }, masks) {
 }
 
 const usable = ({ photos }) => photos.length >= 8;
+// Further photos only add to a first round, however few they are; a second turn on
+// the plate has to be a turn of its own.
+const adds = (r) => r !== rounds[0] && rounds[0].kind !== 'plate' && r.photos.length > 0;
 
 function refresh() {
   rounds = rounds.filter((r) => r.photos.length || r === round);
@@ -373,7 +376,7 @@ function refresh() {
   for (const [r, { photos, background }] of rounds.entries()) {
     if (!photos.length) continue;
     const say = [`${photos.length} Fotos.`];
-    if (photos.length < 8) say.push('Bitte mindestens 8 Fotos rundherum, besser 30.');
+    if (photos.length < 8 && !adds(rounds[r])) say.push('Bitte mindestens 8 Fotos rundherum, besser 30.');
     if (background && !sameSize(background, photos[0])) say.push('Das Foto ohne Gegenstand hat eine andere Größe und wird nicht benutzt.');
     notes.push((r ? 'Zweite Runde: ' : '') + say.join(' '));
   }
@@ -846,7 +849,7 @@ async function build(count) {
   if (count > 1) oneByOne();
   const locked = ['build', 'clear', 'cameraFree', 'camera', 'files', 'second2', 'files2', 'resume2', 'demo'];
   for (const id of locked) $(id).disabled = true;
-  const chosen = rounds.filter(usable);
+  const chosen = rounds.filter((r) => usable(r) || adds(r));
   const ending = ['shape', ...($('deepen').checked ? ['depth'] : []), 'surface', 'save'];
   const before = count > 1 && making.interrupted();
   let stopped = false;

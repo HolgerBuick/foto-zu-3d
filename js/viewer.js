@@ -71,8 +71,11 @@ export function createViewer(container) {
     camera.updateProjectionMatrix();
   };
   new ResizeObserver(resize).observe(container);
+  // Drawing what nobody sees would only slow down the next calculation and the camera.
+  let inSight = true;
+  new IntersectionObserver((entries) => (inSight = entries.at(-1).isIntersecting)).observe(container);
   renderer.setAnimationLoop(() => {
-    if (!container.clientWidth || recording) return;
+    if (!inSight || !container.clientWidth || recording || document.querySelector('dialog[open]')) return;
     controls.update();
     renderer.render(scene, camera);
   });

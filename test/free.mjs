@@ -1,6 +1,7 @@
 // Something turned freely in front of the camera: photos in random order, some
 // taken with the phone on its side, two of something else. Usage:
-//   node test/free.mjs [picture.png] [plain | number of motifs]
+//   node test/free.mjs [picture.png] [plain | number of motifs] [later]
+// later: the last few photos are added afterwards, as further photos of a missing side
 // plain: a mug without any pattern on a patterned cloth, photographed all round
 import assert from 'node:assert/strict';
 import { address, chromium, server } from './serve.mjs';
@@ -24,8 +25,17 @@ try {
     shots.sort((a, b) => a.key - b.key);
     return { urls: shots.map((s) => s.url), truth: shots.map((s) => s.eye), order: shots.map((s) => s.i), wrong: shots.flatMap((s, k) => (s.i >= count ? [k + 1] : [])) };
   }, [COUNT, plain, extras]);
-  await page.setInputFiles('#files', urls.map((u, i) => ({ name: `${i}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(u.split(',')[1], 'base64') })));
-  await page.waitForFunction((n) => document.querySelectorAll('#thumbs img').length === n, urls.length, { timeout: 30000 });
+  const files = urls.map((u, i) => ({ name: `${String(i).padStart(2, '0')}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(u.split(',')[1], 'base64') }));
+  // Fewer than a full round on their own.
+  const later = process.argv[4] === 'later' ? 6 : 0;
+  const loaded = (n) => page.waitForFunction((k) => document.querySelectorAll('#thumbs img').length === k, n, { timeout: 30000 });
+  await page.setInputFiles('#files', files.slice(0, files.length - later));
+  await loaded(files.length - later);
+  if (later) {
+    await page.setInputFiles('#files2', files.slice(-later));
+    await loaded(files.length);
+    assert.doesNotMatch(await page.textContent('#status'), /mindestens/);
+  }
   const started = Date.now();
   await page.click('#build');
   await page.waitForFunction(() => document.getElementById('report').dataset.report || /geklappt/.test(document.getElementById('status').textContent), null, { timeout: 220000 });
@@ -44,6 +54,7 @@ try {
   off.sort((a, b) => a - b);
   console.log({ seconds: (Date.now() - started) / 1000, ...rest, wrong, middle: off[off.length >> 1], worst: off.at(-1), fov: (2 * Math.atan(0.5 / focal[0]) * 180) / Math.PI });
   assert.equal(report.way, 'free');
+  assert.equal(report.total, urls.length, 'every photo was looked at');
   assert.ok(report.fit > 0.85, 'shape fills the outlines');
   assert.ok(report.placed >= COUNT * (extras ? 0.7 : 0.8), 'most photos placed');
   assert.ok(wrong.every((k) => report.dropped.includes(k)), 'wrong photos sorted out');
