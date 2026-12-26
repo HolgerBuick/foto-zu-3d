@@ -5,7 +5,7 @@ import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
 
 export function createViewer(container) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+  renderer.setPixelRatio(Math.min(3, window.devicePixelRatio));
   container.append(renderer.domElement);
   const scene = new THREE.Scene();
   scene.add(new THREE.HemisphereLight(0xffffff, 0x777777, 2.4));
