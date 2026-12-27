@@ -29,6 +29,17 @@ try {
     navigator.mediaDevices.getUserMedia = async () => w.canvas.captureStream(15);
     const near = (want, have, most) => have + Math.max(-most, Math.min(most, want - have));
     let last = performance.now();
+    // During a rest the camera picture stands still, the compass is gone and nothing is taken.
+    me.rests = [];
+    let during = null;
+    setInterval(() => {
+      const rest = document.getElementById('rest');
+      const view = JSON.parse(document.getElementById('map').dataset.view ?? '{}');
+      if (rest.hidden || !document.getElementById('capture').open) return void (during = null);
+      if (!during) me.rests.push((during = { text: rest.textContent, from: performance.now(), taken: view.taken, fine: true }));
+      during.long = performance.now() - during.from;
+      if (!document.getElementById('video').paused || !document.getElementById('map').hidden || view.taken > during.taken) during.fine = false;
+    }, 50);
     const step = () => {
       const now = performance.now();
       const t = Math.min(0.3, (now - last) / 1000);
@@ -86,7 +97,7 @@ try {
   await page.waitForSelector('#making[open]', { timeout: 480000 });
   clearInterval(looks);
   console.log(`all pictures after ${gone()} s`);
-  const recorded = await page.evaluate(() => ({ said: me.said, asked: me.asked, way: me.way?.at(-1), thumbs: document.querySelectorAll('#thumbs img').length, hollow: document.getElementById('hollow').value }));
+  const recorded = await page.evaluate(() => ({ said: me.said, asked: me.asked, way: me.way?.at(-1), rests: me.rests, thumbs: document.querySelectorAll('#thumbs img').length, hollow: document.getElementById('hollow').value }));
   console.log(recorded);
   if (folder) {
     // To try the calculation again with exactly these pictures.
@@ -120,6 +131,8 @@ try {
   }
   if (way === 'towel') assert.ok(recorded.asked.some((q) => /wurde bewegt/.test(q)) && Math.hypot(...recorded.way) > 0.25);
   else assert.ok(!recorded.asked.some((q) => /wurde bewegt/.test(q)), 'nothing was moved');
+  assert.ok(recorded.rests.every((r) => r.fine), 'the camera rests, too');
+  if (way === 'towel') assert.ok(recorded.rests.length, 'it had to calculate at some point');
   assert.ok(recorded.thumbs >= 30);
   assert.ok(recorded.said.length > 4);
   assert.match(title, /ist fertig/);

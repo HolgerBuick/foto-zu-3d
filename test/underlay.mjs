@@ -1,17 +1,18 @@
 // What it stands on: is the empty underlay told from the thing, and is it noticed when
-// the thing is moved? Usage: node test/underlay.mjs towel|plain|news [folder for pictures]
+// the thing is moved? Usage: node test/underlay.mjs towel|plain|news|folded [folder for pictures]
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { address, chromium, server } from './serve.mjs';
 
-const way = process.argv[2] ?? 'towel'; // plain: a plain thing on a towel; news: on a newspaper
+const way = process.argv[2] ?? 'towel'; // plain: a plain thing on a towel; news: on a newspaper; folded: on a folded towel with rows of dots
 const folder = process.argv[3];
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
+  if (process.env.LOG) page.on('console', (m) => console.log(m.text()));
   page.on('pageerror', (e) => assert.fail(e.message));
   await page.goto(address);
-  for (const [towel, plain] of [[way !== 'news', way !== 'towel']]) {
+  for (const [towel, plain] of [[way === 'folded' ? way : way !== 'news', way !== 'towel' && way !== 'folded']]) {
     const out = await page.evaluate(async ([towel, plain]) => {
       const { world } = await import('./test/world.js');
       const { shrink } = await import('./js/photos.js');

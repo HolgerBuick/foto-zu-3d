@@ -76,12 +76,13 @@ export function createTuner() {
         console.warn(error); // only an extra
       }
     },
-    // 'free': it may be moved now, 'still': no longer, 'moved': it was, but should not.
+    // 'free': it may be moved now, 'still': no longer, 'moved': it was, but should not,
+    // 'rest': nothing to do for a while, 'on': it goes on.
     signal(kind) {
       if (silent) return;
       try {
         const audio = sound();
-        const tones = { free: [523, 659, 784], still: [440, 294], moved: [196, 0, 196, 0, 196] }[kind];
+        const tones = { free: [523, 659, 784], still: [440, 294], moved: [196, 0, 196, 0, 196], rest: [392, 330], on: [330, 392, 523] }[kind];
         tones.forEach((pitch, k) => {
           if (!pitch) return;
           const at = audio.currentTime + k * 0.13;

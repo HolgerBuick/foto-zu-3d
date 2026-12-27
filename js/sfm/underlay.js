@@ -18,8 +18,14 @@ const KEPT = 40; // pictures remembered; what lies between two of them is far ap
 const HALF = 2; // compared in pictures that much smaller
 const R = 3; // half the side of the window that is compared
 const DEG = 180 / Math.PI;
+const FLAT = 440; // side of the picture as seen from above
+const ALIKE = 3; // spots that may be the same one, where many look alike
+const TRIES = 4000;
+const PLACES = 14; // ways it may lie that are looked at closely
+const CERTAIN = 0.6; // of the picture must look as it should
 
 let empty = []; // pictures of the empty underlay: { F, small, gain }
+let laid = []; // spots of the empty ones as seen from above, see flattened()
 let seen = []; // { spots, at: [[X, Y]] }: spots known to lie on the underlay
 
 const map = (H, x, y) => {
@@ -114,6 +120,194 @@ function levelled({ width, height, fov, down }) {
   return product([...e, ...cross(n, e), ...n], [1 / f, 0, -width / 2 / f, 0, 1 / f, -height / 2 / f, 0, 0, 1]);
 }
 
+// Seen at a slant the same dot looks different from every side. So the picture is laid flat
+// first, as seen from right above: then two pictures only differ in turn, place and size.
+// Returns the spots as { x, y } on that plane, { u, v } in the picture, size, codes, bits.
+function flattened(now, most) {
+  const { width, height, rgba } = now;
+  const H = levelled(now);
+  const back = inverse(H);
+  const at = (x, y) => map(H, x, y);
+  const [cx, cy, front] = at(width / 2, height * 0.55);
+  if (front < 0.12) return null; // looking along the table
+  // As fine as the picture is there.
+  const beside = [at(width / 2 + 4, height * 0.55), at(width / 2, height * 0.55 + 4)];
+  const area = Math.abs((beside[0][0] - cx) * (beside[1][1] - cy) - (beside[0][1] - cy) * (beside[1][0] - cx)) / 16;
+  const cell = Math.sqrt(area) * Math.max(width, height) / FLAT;
+  const flat = new Uint8ClampedArray(FLAT * FLAT * 4);
+  const inside = new Uint8Array(FLAT * FLAT);
+  const ground = (x, y) => [cx + (x - FLAT / 2) * cell, cy + (y - FLAT / 2) * cell];
+  // Several pixels share a cell: their mean, or small things flicker.
+  const N = cell > 1.5 * Math.sqrt(area) ? 2 : 1;
+  for (let y = 0; y < FLAT; y++) {
+    for (let x = 0; x < FLAT; x++) {
+      const c = [0, 0, 0];
+      let n = 0;
+      for (let k = 0; k < N * N; k++) {
+        const [u, v, w] = map(back, ...ground(x + ((k % N) + 0.5) / N, y + (((k / N) | 0) + 0.5) / N));
+        if (w <= 0 || !(u >= 0 && v >= 0 && u < width && v < height)) continue;
+        const i = ((v | 0) * width + (u | 0)) * 4;
+        for (let j = 0; j < 3; j++) c[j] += rgba[i + j];
+        n++;
+      }
+      const p = y * FLAT + x;
+      for (let j = 0; j < 3; j++) flat[p * 4 + j] = n ? c[j] / n : 0;
+      inside[p] = n ? 1 : 0;
+    }
+  }
+  const found = findSpots({ width: FLAT, height: FLAT, rgba: flat, whole: true, limit: FLAT, most });
+  const list = [];
+  found.x.forEach((x, i) => {
+    const r = 3 * found.size[i] + 2;
+    const fine = [[-r, -r], [r, -r], [-r, r], [r, r]].every(([a, b]) => {
+      const [X, Y] = [(x + a) | 0, (found.y[i] + b) | 0];
+      return X >= 0 && Y >= 0 && X < FLAT && Y < FLAT && inside[Y * FLAT + X];
+    });
+    if (fine) list.push(i);
+  });
+  const own = take(found, list);
+  const places = list.map((_, k) => ground(own.x[k], own.y[k]));
+  return { ...own, size: own.size.map((v) => v * cell), at: places, seen: places.map(([X, Y]) => map(back, X, Y).slice(0, 2)), back, cell };
+}
+
+// The same spots as places on the underlay, once it is known how that lies in the picture.
+function onGround(flat, H) {
+  const at = flat.seen.map(([u, v]) => map(H, u, v).slice(0, 2));
+  const ways = at.slice(1).map((p, i) => Math.hypot(p[0] - at[i][0], p[1] - at[i][1]) / (Math.hypot(flat.at[i + 1][0] - flat.at[i][0], flat.at[i + 1][1] - flat.at[i][1]) || 1));
+  const scale = usual(ways);
+  return { ...flat, at, size: flat.size.map((v) => v * scale) };
+}
+
+const ones = (v) => {
+  v -= (v >>> 1) & 0x55555555;
+  v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+  return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+};
+
+// Of every spot of b, those of a that look most like it: [i, j, difference].
+function alikes(a, b) {
+  const list = [];
+  for (let j = 0; j < b.x.length; j++) {
+    const best = [];
+    for (let i = 0; i < a.x.length; i++) {
+      let d = 0;
+      for (let k = 0; k < 4; k++) d += ones(a.bits[i * 4 + k] ^ b.bits[j * 4 + k]);
+      if (d > 44 || (best.length === ALIKE && d >= best.at(-1)[2])) continue;
+      best.push([i, j, d]);
+      best.sort((p, q) => p[2] - q[2]);
+      if (best.length > ALIKE) best.pop();
+    }
+    list.push(...best);
+  }
+  return list;
+}
+
+// How much of the picture looks as it should if the underlay lay like F says, 0..1.
+function likeness(F, now) {
+  const back = inverse(F);
+  if (!back) return 0;
+  const pairs = [];
+  const ahead = Math.sign(map(back, ...map(F, ...middle()))[2]);
+  const STEP = 5;
+  let all = 0;
+  for (let y = 2; y < now.h; y += STEP) {
+    for (let x = 2; x < now.w; x += STEP) {
+      all++;
+      const [X, Y, side] = map(back, (x + 0.5) * HALF, (y + 0.5) * HALF);
+      if (Math.sign(side) !== ahead) continue;
+      for (const { F: G, small, gain } of empty) {
+        const [u, v, front] = map(G, X, Y);
+        const [a, b] = [(u / HALF) | 0, (v / HALF) | 0];
+        if (front <= 0 || !(u >= 0 && v >= 0 && a < small.w && b < small.h)) continue;
+        pairs.push([now.grey[y * now.w + x], small.grey[b * small.w + a] * gain]);
+        break;
+      }
+    }
+  }
+  if (pairs.length < 0.15 * all) return 0;
+  const gain = usual(pairs.filter(([, b]) => b > 12).map(([a, b]) => a / b));
+  // Where all is of one colour, everything fits: count what is bright and dark alike.
+  const cut = pairs.reduce((s, [, b]) => s + gain * b, 0) / pairs.length;
+  const count = [[0, 0], [0, 0]];
+  for (const [a, b] of pairs) {
+    const k = gain * b > cut ? 1 : 0;
+    count[k][0]++;
+    if (Math.abs(a - gain * b) < 12 + 0.12 * gain * b) count[k][1]++;
+  }
+  return count.reduce((s, [n, same]) => s + (n ? same / n : 0), 0) / 2;
+}
+
+// How the underlay lies in a picture although much of its pattern looks alike: all ways
+// that explain some spots are compared with the whole picture. Returns F or null.
+function byWhole(now, small, refs) {
+  const pairs = [];
+  for (const ref of refs) for (const [i, j, d] of alikes(ref, now)) pairs.push({ g: ref.at[i], p: now.at[j], seen: now.seen[j], j, d, k: ref.size[i] / now.size[j] });
+  if (pairs.length < 12) return null;
+  pairs.sort((a, b) => a.d - b.d);
+  const random = dice(9);
+  const ways = [];
+  const pick = () => pairs[Math.floor(random() ** 1.5 * pairs.length)];
+  const mark = new Int32Array(now.x.length).fill(-1);
+  for (let t = 0; t < TRIES; t++) {
+    const [a, b] = [pick(), pick()];
+    const [dx, dy] = [b.p[0] - a.p[0], b.p[1] - a.p[1]];
+    const [du, dv] = [b.g[0] - a.g[0], b.g[1] - a.g[1]];
+    const l = dx * dx + dy * dy;
+    if (l < (25 * now.cell) ** 2) continue;
+    const [c, s] = [(dx * du + dy * dv) / l, (dx * dv - dy * du) / l];
+    const scale = Math.hypot(c, s);
+    if (scale < 0.3 || scale > 3.3 || Math.abs(Math.log(scale / a.k)) > 0.3 || Math.abs(Math.log(scale / b.k)) > 0.3) continue;
+    const [e, f] = [a.g[0] - c * a.p[0] + s * a.p[1], a.g[1] - s * a.p[0] - c * a.p[1]];
+    const off = (5 * now.cell * scale) ** 2;
+    let count = 0;
+    for (const { g, p, j } of pairs) {
+      if (mark[j] === t || (c * p[0] - s * p[1] + e - g[0]) ** 2 + (s * p[0] + c * p[1] + f - g[1]) ** 2 > off) continue;
+      mark[j] = t;
+      count++;
+    }
+    if (count >= 6) ways.push({ c, s, e, f, count, scale });
+  }
+  ways.sort((a, b) => b.count - a.count);
+  const [mx, my] = now.at.length ? [0, 1].map((k) => now.at.reduce((sum, p) => sum + p[k], 0) / now.at.length) : [0, 0];
+  const chosen = [];
+  for (const way of ways) {
+    const { c, s, e, f, scale } = way;
+    way.at = [c * mx - s * my + e, s * mx + c * my + f];
+    if (chosen.some((o) => Math.hypot(o.at[0] - way.at[0], o.at[1] - way.at[1]) < 10 * now.cell * scale && Math.hypot(o.c - c, o.s - s) < 0.1 * scale)) continue;
+    chosen.push(way);
+    if (chosen.length >= PLACES) break;
+  }
+  let best = null;
+  const judge = (F) => {
+    const share = F ? likeness(F, small) : 0;
+    if (share > (best?.share ?? 0)) best = { F, share };
+    return share;
+  };
+  for (const { c, s, e, f } of chosen) {
+    const l = c * c + s * s;
+    // From the underlay to this picture laid flat, and from there into the picture.
+    const F = product(now.back, [c / l, s / l, -(c * e + s * f) / l, -s / l, c / l, (s * e - c * f) / l, 0, 0, 1]);
+    judge(F);
+    // The sensor is a little off, and so are the spots: as all that fit have it.
+    let G = F;
+    for (const off of [9, 6, 4]) {
+      const near = new Map();
+      for (const pair of pairs) {
+        const [u, v, w] = map(G, ...pair.g);
+        const d = w > 0 ? Math.hypot(u - pair.seen[0], v - pair.seen[1]) : Infinity;
+        if (d < off && d < (near.get(pair.j)?.d ?? Infinity)) near.set(pair.j, { d, pair });
+      }
+      if (near.size < 16) break;
+      const list = [...near.values()].map(({ pair }) => pair);
+      G = homography(list.map((q) => q.g), list.map((q) => q.seen));
+      if (!G) break;
+      if (map(G, ...list[0].g)[2] < 0) G = G.map((v) => -v);
+      judge(G);
+    }
+  }
+  return best;
+}
+
 const take = (s, list) => {
   const codes = new Uint8Array(list.length * 128);
   list.forEach((i, k) => codes.set(s.codes.subarray(i * 128, i * 128 + 128), k * 128));
@@ -191,6 +385,72 @@ function expected(F, w, h) {
   return out;
 }
 const middle = () => empty[0].middle;
+
+// Thick cloth is not a plane: seen from another side its waves shift the pattern a little,
+// differently from place to place. Moves what is expected to where it is seen.
+function nestled(now, before) {
+  const { w, h } = now;
+  const [EVERY, HALFWAY, REACH] = [10, 9, 7];
+  const [cols, rows] = [Math.floor(w / EVERY), Math.floor(h / EVERY)];
+  const at = (k, all) => Math.min(all - 1, k * EVERY + EVERY / 2);
+  const found = Array.from({ length: cols * rows }, (_, k) => {
+    const [cx, cy] = [at(k % cols, w), at((k / cols) | 0, h)];
+    const score = (dx, dy) => {
+      let [n, a, b, aa, bb, ab] = [0, 0, 0, 0, 0, 0];
+      for (let y = Math.max(0, cy - HALFWAY, dy); y <= Math.min(h - 1, cy + HALFWAY, h - 1 + dy); y += 2) {
+        for (let x = Math.max(0, cx - HALFWAY, dx); x <= Math.min(w - 1, cx + HALFWAY, w - 1 + dx); x += 2) {
+          const q = (y - dy) * w + x - dx;
+          if (!before.known[q]) continue;
+          const [u, v] = [now.grey[y * w + x], before.grey[q]];
+          n++;
+          a += u;
+          b += v;
+          aa += u * u;
+          bb += v * v;
+          ab += u * v;
+        }
+      }
+      if (n < 60) return 0;
+      const [va, vb] = [aa / n - (a / n) ** 2, bb / n - (b / n) ** 2];
+      return va < 60 || vb < 60 ? 0 : (ab / n - (a / n) * (b / n)) / Math.sqrt(va * vb);
+    };
+    const still = score(0, 0);
+    if (still > 0.9) return [0, 0, still];
+    let best = [0, 0, still];
+    // Near places first: among equals, the shift is the smaller one.
+    for (let dy = -REACH; dy <= REACH; dy++) {
+      for (let dx = -REACH; dx <= REACH; dx++) {
+        const s = score(dx, dy) - 0.01 * Math.hypot(dx, dy);
+        if (s > best[2]) best = [dx, dy, s];
+      }
+    }
+    return best[2] > 0.6 ? best : null;
+  });
+  // Neighbours move alike; one alone is chance.
+  const field = found.map((own, k) => {
+    const [x, y] = [k % cols, (k / cols) | 0];
+    const list = [];
+    for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if (x + a >= 0 && x + a < cols && y + b >= 0 && y + b < rows && found[(y + b) * cols + x + a]) list.push(found[(y + b) * cols + x + a]);
+    if (list.length < 3) return [0, 0];
+    const own2 = [0, 1].map((c) => list.map((l) => l[c]).sort((p, q) => p - q)[list.length >> 1]);
+    return own && Math.hypot(own[0] - own2[0], own[1] - own2[1]) <= 2 ? own : own2;
+  });
+  const out = { known: new Float32Array(w * h), grey: new Float32Array(w * h), red: new Float32Array(w * h), blue: new Float32Array(w * h) };
+  for (let y = 0; y < h; y++) {
+    const fy = Math.max(0, Math.min(rows - 1.001, (y - EVERY / 2) / EVERY));
+    for (let x = 0; x < w; x++) {
+      const fx = Math.max(0, Math.min(cols - 1.001, (x - EVERY / 2) / EVERY));
+      const k = (fy | 0) * cols + (fx | 0);
+      const [a, b] = [fx - (fx | 0), fy - (fy | 0)];
+      const shift = (c) => Math.round((field[k][c] * (1 - a) + field[k + 1][c] * a) * (1 - b) + (field[k + cols][c] * (1 - a) + field[k + cols + 1][c] * a) * b);
+      const [u, v] = [x - shift(0), y - shift(1)];
+      if (u < 0 || v < 0 || u >= w || v >= h) continue;
+      const [p, q] = [y * w + x, v * w + u];
+      for (const name of ['known', 'grey', 'red', 'blue']) out[name][p] = before[name][q];
+    }
+  }
+  return out;
+}
 
 const usual = (list) => (list.length ? list.sort((a, b) => a - b)[list.length >> 1] : 1);
 
@@ -305,34 +565,8 @@ function odd(kind, w, h) {
   return { point: [((p % w) + 0.5) / w, (((p / w) | 0) + 0.5) / h], share: best.length / (w * h) };
 }
 
-// job: { empty: photo }: the underlay without anything on it. Returns { spots, fits }:
-//     how much there is to go by, and whether it fits the pictures before.
-//   { photo }: a picture with the thing. Returns null if the underlay was not found in
-//     it, else { bare, H, odd }; bare: 0 per pixel for what is not the underlay, 1 where
-//     it is, 2 where its pattern shows, 3 unknown; H: from the picture to the underlay;
-//     odd: see above, null if there is nothing.
-//   photo: { width, height, rgba, fov, down }, down: where down is, seen from the camera
-//     (right, down, ahead), or null
-//   { restart: true }: forgets everything
-export function underlay({ restart, empty: first, photo }) {
-  if (restart) empty = seen = [];
-  const now = first ?? photo;
-  if (!now || (photo && !empty.length)) return null;
-  const { width, height, rgba } = now;
-  // The empty ones thoroughly, the others quickly.
-  const spots = findSpots({ width, height, rgba, whole: true, ...(first ? { limit: 640, most: 800 } : { limit: 480, most: 420 }) });
-  const n = spots.x.length;
-  let F = null;
-  if (!empty.length) {
-    if (n < LEAST) return { spots: n, fits: true };
-    const H = levelled(now);
-    F = inverse(H);
-    const at = Array.from(spots.x, (x, i) => map(H, x, spots.y[i]));
-    const down = at.flatMap((g, i) => (g[2] > 0.05 ? [i] : [])); // below the horizon
-    empty = [{ F, small: smaller(now), gain: 1, middle: map(H, width / 2, height * 0.6).slice(0, 2) }];
-    seen = [{ spots: take(spots, down), at: down.map((i) => at[i].slice(0, 2)) }];
-    return { spots: n, fits: true };
-  }
+// How the underlay lies in a picture, by the spots that clearly are the same. F or null.
+function bySpots(spots) {
   // The empty ones, the latest, and those of the others that are most alike.
   const base = empty.length;
   const [ground, there] = [[], []];
@@ -350,23 +584,61 @@ export function underlay({ restart, empty: first, photo }) {
     if (found?.inside.length >= 60) break;
   }
   found ??= ground.length >= SURE ? agree(ground, there) : null;
-  if (!found) return first ? { spots: n, fits: false } : null;
-  F = found.F;
-  const H = inverse(F);
+  return found?.F ?? null;
+}
+
+// job: { empty: photo }: the underlay without anything on it. Returns { spots, fits }:
+//     how much there is to go by, and whether it fits the pictures before.
+//   { photo }: a picture with the thing. Returns null if the underlay was not found in
+//     it, else { bare, H, odd }; bare: 0 per pixel for what is not the underlay, 1 where
+//     it is, 2 where its pattern shows, 3 unknown; H: from the picture to the underlay;
+//     odd: see above, null if there is nothing.
+//   photo: { width, height, rgba, fov, down }, down: where down is, seen from the camera
+//     (right, down, ahead), or null
+//   { restart: true }: forgets everything
+export function underlay({ restart, empty: first, photo }) {
+  if (restart) empty = seen = laid = [];
+  const now = first ?? photo;
+  if (!now || (photo && !empty.length)) return null;
+  const { width, height, rgba } = now;
   const small = smaller(now);
+  const flat = now.down ? flattened(now, first ? 800 : 450) : null;
+  const whole = flat && laid.length ? byWhole(flat, small, laid) : null;
+  let F = whole?.share > CERTAIN ? whole.F : null;
+  // The empty ones thoroughly, the others quickly, and only if needed.
+  const spots = F && !first ? null : findSpots({ width, height, rgba, whole: true, ...(first ? { limit: 640, most: 800 } : { limit: 480, most: 420 }) });
+  const n = spots?.x.length;
+  if (!empty.length) {
+    if (n < LEAST) return { spots: n, fits: true };
+    const H = levelled(now);
+    F = inverse(H);
+    const at = Array.from(spots.x, (x, i) => map(H, x, spots.y[i]));
+    const down = at.flatMap((g, i) => (g[2] > 0.05 ? [i] : [])); // below the horizon
+    empty = [{ F, small, gain: 1, middle: map(H, width / 2, height * 0.6).slice(0, 2) }];
+    seen = [{ spots: take(spots, down), at: down.map((i) => at[i].slice(0, 2)) }];
+    laid = flat ? [flat] : [];
+    return { spots: n, fits: true };
+  }
+  F ??= bySpots(spots);
+  if (!F) return first ? { spots: n, fits: false } : null;
+  const H = inverse(F);
   const before = expected(F, small.w, small.h);
-  const kind = tidy(alike(small, before), small.w, small.h);
-  const at = Array.from(spots.x, (x, i) => map(H, x, spots.y[i]).slice(0, 2));
-  const flat = at.flatMap((_, i) => (first || kind[Math.min(small.h - 1, (spots.y[i] / HALF) | 0) * small.w + Math.min(small.w - 1, (spots.x[i] / HALF) | 0)] === 2 ? [i] : []));
-  const entry = { spots: take(spots, flat), at: flat.map((i) => at[i]) };
+  const kind = tidy(alike(small, first ? before : nestled(small, before)), small.w, small.h);
+  const known = () => {
+    const at = Array.from(spots.x, (x, i) => map(H, x, spots.y[i]).slice(0, 2));
+    const lying = at.flatMap((_, i) => (first || kind[Math.min(small.h - 1, (spots.y[i] / HALF) | 0) * small.w + Math.min(small.w - 1, (spots.x[i] / HALF) | 0)] === 2 ? [i] : []));
+    return { spots: take(spots, lying), at: lying.map((i) => at[i]) };
+  };
   if (first) {
     const ratios = [];
     for (let p = 0; p < before.grey.length; p += 7) if (before.known[p] && small.grey[p] > 12) ratios.push(before.grey[p] / small.grey[p]);
     empty.push({ F, small, gain: usual(ratios) });
-    seen.splice(empty.length - 1, 0, entry);
+    seen.splice(empty.length - 1, 0, known());
+    if (flat) laid.push(onGround(flat, H));
     return { spots: n, fits: true };
   }
-  if (flat.length >= SURE) seen.push(entry);
+  const entry = spots && known();
+  if (entry?.at.length >= SURE) seen.push(entry);
   if (seen.length > KEPT) seen.splice(empty.length + 1 + ((seen.length * 7) % (KEPT - empty.length - 2)), 1);
   const bare = new Uint8Array(width * height);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) bare[y * width + x] = kind[Math.min(small.h - 1, (y / HALF) | 0) * small.w + Math.min(small.w - 1, (x / HALF) | 0)];

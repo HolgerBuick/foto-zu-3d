@@ -130,6 +130,17 @@ bekannten Kameras angehängt. `director.js` entscheidet daraus, was als Nächste
 - `sfm/underlay.js` kennt die leere Unterlage. In jedem Bild findet es ihre SIFT-Stellen wieder,
   daraus die Lage der Ebene (Homographie mit RANSAC), und vergleicht in kleinen Fenstern
   (normierte Korrelation). Was noch so aussieht wie leer, ist nicht der Gegenstand.
+- Ein regelmäßiges Muster (Punktreihen) führt SIFT in die Irre: Jede Stelle sieht aus wie viele
+  andere, und schräg gesehen werden Kreise zu Ellipsen. Deshalb legt die App das Bild zuerst mit
+  dem Neigungssensor flach, behält zu jeder Stelle mehrere mögliche Partner, und das **ganze**
+  Bild entscheidet, welche Lage stimmt: Kanten, Falten und Rand der Unterlage zählen mit. Im
+  nachgestellten Versuch mit gefaltetem Punktetuch: in 29 statt 2 von 30 Bildern gefunden.
+  An echten Fotos eines solchen Tuchs ist das noch nicht nachgemessen.
+- Wo die leere Unterlage nicht gefunden wurde, gilt der Umriss als unsicher (`unsure`). Sind
+  genug sichere da, bestimmen sie die Form, und von den unsicheren bleibt nur, was dazu passt
+  (`refocus` in `sfm/outlines.js`).
+- Warten fünf Bilder auf die Erkennung, macht `director.js` eine Pause, bis höchstens eins übrig
+  ist. `guide.js` hält so lange das Kamerabild, die Windrose und die Vorschau an.
 - `stand.js` rechnet aus Umriss und Ebene, wo er steht. Verglichen wird mit Bildern aus fast
   derselben Richtung: Ein Henkel verschiebt nur einen Rand, ein Verrücken beide. Erst zwei Bilder
   hintereinander lösen die Meldung aus. Im Versuch blieb der Wert in Ruhe unter 0,6 und lag nach

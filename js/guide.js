@@ -138,14 +138,21 @@ async function createPreview(canvas) {
   const material = new THREE.MeshBasicMaterial({ vertexColors: true });
   let mesh = null;
   let timer = 0;
+  let resting = false;
   const turn = () => {
-    timer = requestAnimationFrame(turn);
+    if (!resting) timer = requestAnimationFrame(turn);
     if (!mesh) return;
     mesh.rotation.y = performance.now() / 2500;
     renderer.render(scene, camera);
   };
   turn();
   return {
+    // Stands still while something more important is calculated.
+    rest(yes) {
+      if (yes === resting) return;
+      resting = yes;
+      if (!yes) turn();
+    },
     show({ positions, normals, indices, colours, radius }) {
       const shape = new THREE.BufferGeometry();
       shape.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -172,7 +179,7 @@ async function createPreview(canvas) {
   };
 }
 
-// ui: { text, map, touch, answers, skip, shape }, elements; fov: picture angle, degrees.
+// ui: { text, map, touch, answers, skip, shape, rest }, elements; fov: picture angle, degrees.
 // compass(): { heading, tilt } now, degrees or null.
 // take({ lying, lined }): takes a picture and keeps it, returns a promise for it.
 // glimpse(): a picture that is not kept. look(photo): finds the object, returns a promise
@@ -194,6 +201,8 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
   let asked = null;
   let preview = null;
   let finished = false;
+  let resting = false; // the camera picture stands still, so that all power goes into the calculation
+  let ready = true; // the camera shows what is there now
   const tuner = createTuner();
   let touch; // what was last said about moving it
 
@@ -211,7 +220,10 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
       preview ??= createPreview(ui.shape);
       const made = await preview;
       if (over) made.stop();
-      else made.show(model);
+      else {
+        made.show(model);
+        made.rest(resting);
+      }
     } catch (error) {
       console.warn(error); // only an extra
       ui.shape.hidden = true;
@@ -253,11 +265,12 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
 
   function draw() {
     const view = director.view();
-    drawRose(ui.map, view);
+    rest(finished ? null : view.rest);
+    if (!resting) drawRose(ui.map, view);
     signal(view);
     ui.map.dataset.view = JSON.stringify(view);
     ui.map.setAttribute('aria-label', `${view.taken} Bilder. ${cue(view)}`);
-    ui.skip.hidden = !['walk', 'turn', 'look', 'wait', 'ground', 'learn'].includes(view.mode);
+    ui.skip.hidden = (resting && view.mode === 'walk') || !['walk', 'turn', 'look', 'wait', 'ground', 'learn'].includes(view.mode);
     if (asked === view.question) return;
     asked = view.question;
     ui.answers.hidden = !asked;
@@ -275,9 +288,38 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
     }));
   }
 
+  // left: pictures still to be looked at before it goes on, null: no rest.
+  function rest(left) {
+    const now = left !== null;
+    if (now) {
+      const text = left > 1 ? `Ich schaue mir noch ${left} Bilder an.` : left ? 'Ich schaue mir noch ein Bild an.' : 'Ich rechne aus, von wo die Bilder sind.';
+      if (ui.rest.lastElementChild.textContent !== text) ui.rest.lastElementChild.textContent = text;
+      // Also after coming back to the app, which starts it.
+      if (!video.paused) video.pause();
+    }
+    if (now === resting) return;
+    resting = now;
+    ui.rest.hidden = !now;
+    ui.map.hidden = now;
+    preview?.then((p) => p.rest(now)).catch(() => {});
+    if (finished) return;
+    tuner.signal(now ? 'rest' : 'on');
+    if (!now) wake();
+  }
+
+  // The camera again; until it shows a new picture, the old one must not be taken for it.
+  function wake() {
+    ready = false;
+    const fresh = () => (ready = true);
+    if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(fresh);
+    else setTimeout(fresh, 500);
+    video.play().catch((error) => console.warn(error));
+  }
+
   // May it be moved? To be seen and to be heard, whenever that changes.
-  function signal({ mode, move, off, reach }) {
+  function signal({ mode, move, off, reach, rest }) {
     tuner.tune({ off: finished ? null : off, reach, speaking: voice.speaking });
+    if (rest !== null) return; // as before
     const state = move ?? (mode === 'walk' ? 'still' : '');
     if (state === touch) return;
     if (state === 'back') tuner.signal('moved');
@@ -357,6 +399,14 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
     const { videoWidth: w, videoHeight: h } = video;
     if (!w || finished || document.visibilityState !== 'visible') return;
     const now = performance.now();
+    if (resting) {
+      director.sense({ now, ...compass(), sharp: last?.sharp ?? 0, change: 0 });
+      return act();
+    }
+    if (!ready) {
+      if (video.paused) video.play().catch(() => {});
+      return;
+    }
     const seen = glance(video, w, h);
     const wanted = director.sense({ now, ...compass(), sharp: seen.sharp, change: Math.min(255, difference(seen, last)) });
     if (wanted?.empty) ground(wanted.empty);
@@ -388,7 +438,8 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
       numbers.stop();
       tuner.stop();
       preview?.then((p) => p.stop()).catch(() => {});
-      ui.answers.hidden = ui.shape.hidden = ui.touch.hidden = true;
+      ui.answers.hidden = ui.shape.hidden = ui.touch.hidden = ui.rest.hidden = true;
+      ui.map.hidden = false;
       if (!finished) voice.quiet();
     },
   };

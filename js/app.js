@@ -874,7 +874,7 @@ function accompany(r) {
   const fov = Number($('zoom').value);
   const own = startGuide({
     video: $('video'),
-    ui: { text: $('hint'), map: $('map'), touch: $('touch'), answers: $('answers'), skip: $('skip'), shape: $('shape') },
+    ui: { text: $('hint'), map: $('map'), touch: $('touch'), answers: $('answers'), skip: $('skip'), shape: $('shape'), rest: $('rest') },
     fov,
     compass: () => ({ heading, tilt }),
     async take(marks) {
@@ -1152,6 +1152,10 @@ async function build(count, resumed = false) {
         if (stopped) throw new Stopped();
         making.tell('find', (0.9 * (first + i - 1)) / total, `Foto ${first + i} von ${total}`);
       }));
+      // Where the empty underlay was recognised, it is not in the outline. Are there enough
+      // of those, they judge the others.
+      const clean = r.photos.filter((p) => p.bare).length;
+      const telling = clean >= 10 && clean >= 0.25 * r.photos.length;
       for (const [i, photo] of r.photos.entries()) {
         number++;
         photoOf.set(number, photo);
@@ -1166,7 +1170,7 @@ async function build(count, resumed = false) {
         // Leave room for parts that turn out later to belong to the object.
         const margin = plain ? 4 : Math.round(0.25 * Math.max(box.x1 - box.x0, box.y1 - box.y0));
         const most = plain && count === 1 ? Infinity : sharpness * Math.min(1.6e6, 5e7 / r.photos.length);
-        views.push({ number, width, height, mask: m, hand, maybe, focal, lying, lined, early, rgba: photo.rgba.slice(), tex: await unless(cutOut(photo, box, margin, most)) });
+        views.push({ number, width, height, mask: m, hand, maybe, focal, lying, lined, early, unsure: telling && !photo.bare, rgba: photo.rgba.slice(), tex: await unless(cutOut(photo, box, margin, most)) });
       }
       input.push({
         photos: views,

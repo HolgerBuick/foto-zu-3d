@@ -7,7 +7,7 @@ const mod = (v) => ((v % 360) + 360) % 360;
 
 // person: { answers: { question part: key }, speed: degrees per second, sensor, ... }
 // photo(shot): what is seen on a picture; walk(view, state): moves the phone
-function play({ answers = {}, speed = 25, sensor = true, delay = 1500, lag = 3, photo = () => ({}), place = () => true, plain = false, joined = true, hand = () => false, stop = 600, drift = 0, move = null, skip = false, ground = () => ({ spots: 700, fits: true }), stand = () => null }) {
+function play({ answers = {}, speed = 25, sensor = true, delay = 1500, each = 0, lag = 3, photo = () => ({}), place = () => true, plain = false, joined = true, hand = () => false, stop = 600, drift = 0, move = null, skip = false, ground = () => ({ spots: 700, fits: true }), stand = () => null }) {
   const d = createDirector({ now: 0 });
   d.greet();
   const log = { said: [], shots: [], dropped: new Set(), asked: [], events: [], stages: [], views: [], ways: [], empties: 0 };
@@ -15,6 +15,7 @@ function play({ answers = {}, speed = 25, sensor = true, delay = 1500, lag = 3, 
   let turned = 0; // of the newspaper
   const state = { heading: 200, tilt: 30, hand: 0 };
   const later = []; // what is still being looked at
+  let free = 0; // when the phone has time for the next picture
   let seen = [];
   let glimpse = 0;
   let quiet = 0;
@@ -45,7 +46,7 @@ function play({ answers = {}, speed = 25, sensor = true, delay = 1500, lag = 3, 
       } else d.answer(key);
       continue;
     }
-    log.views.push(view);
+    log.views.push({ ...view, now });
     if (view.mode === 'ground') state.tilt += Math.sign((log.empties ? 30 : 60) - state.tilt);
     if (move) move(view, state, now);
     else if (view.to) {
@@ -64,7 +65,9 @@ function play({ answers = {}, speed = 25, sensor = true, delay = 1500, lag = 3, 
       state.change = 0;
       const s = { id: shot.id, heading: state.heading, tilt: state.tilt, turned, at: now, lying: d.view().lying, mark, stage: d.view().stage, angle: mod(state.heading + turned) };
       log.shots.push(s);
-      later.push({ at: now + delay, s });
+      assert.equal(view.rest, null, 'nothing is taken during a rest');
+      free = Math.max(now, free) + each;
+      later.push({ at: Math.max(now + delay, free), s });
     }
     if (['look', 'ask'].includes(d.mode) || (now / 80) % 9 === 0) {
       if (now - glimpse > 700) {
@@ -222,6 +225,17 @@ const seenAt = (x, y, { heading }) => {
   assert.ok(log.views.filter((v) => v.mode === 'look').every((v) => v.move === 'put'));
   const bland = play({ answers: { leer: 'yes' }, ground: () => ({ spots: 20, fits: true }) });
   assert.ok(bland.done && bland.asked.some((t) => t.includes('zu wenig Muster')) && bland.events.some((e) => e.underlay === false));
+}
+{
+  // A slow phone: a few long rests, not many short ones, and it says when it goes on.
+  const log = play({ answers: { leer: 'yes' }, each: 2500, stand: (s) => seenAt(0, 0, s) });
+  show('slow phone', log);
+  const starts = log.views.filter((v, i) => v.rest !== null && !(log.views[i - 1]?.rest >= 0 && log.views[i - 1]?.rest !== null));
+  const length = (0.08 * log.views.filter((v) => v.rest !== null).length) / starts.length;
+  console.log(`  ${starts.length} rests of ${length.toFixed(1)} s`);
+  assert.ok(log.done && starts.length >= 4 && starts.length <= 14 && length > 4);
+  assert.ok(heard(log, 'Kurze Pause') && heard(log, 'Weiter geht es') && log.views.every((v) => v.rest === null || v.off === null));
+  assert.ok(largestGap(ring(log)) < 27);
 }
 {
   // Pushed after a while, and pushed back when told: noticed by itself.

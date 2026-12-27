@@ -70,13 +70,51 @@ function cloth() {
   return map;
 }
 
-// towel: it stands on a colourful towel instead of a newspaper. plain: a mug without any pattern. Returns { canvas, thing, look({ around, height,
+// A towel folded several times: blue dots in rows, all much alike, on white; soft and a
+// little uneven, on a dark floor.
+function folded() {
+  let seed = 23;
+  const dice = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const canvas = Object.assign(document.createElement('canvas'), { width: 1200, height: 1000 });
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#d9d8d2';
+  c.fillRect(0, 0, 1200, 1000);
+  for (let k = 0; k < 60000; k++) {
+    c.fillStyle = `rgb(${[0, 0, 0].map(() => 195 + ((dice() * 45) | 0)).join()})`;
+    c.fillRect(dice() * 1200, dice() * 1000, 4, 4);
+  }
+  c.fillStyle = '#33476e';
+  for (let j = 0; j < 12; j++) {
+    for (let i = 0; i < 14; i++) {
+      const [x, y] = [(i + 0.5 + (j % 2) / 2) * 86 + 10 * (dice() - 0.5), (j + 0.5) * 84 + 10 * (dice() - 0.5)];
+      c.beginPath();
+      for (let k = 0; k < 9; k++) c.lineTo(x + (15 + 6 * dice()) * Math.cos(k * 0.7), y + (13 + 6 * dice()) * Math.sin(k * 0.7));
+      c.fill();
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  const shape = new THREE.BoxGeometry(0.5, 0.42, 0.05, 40, 34, 4);
+  const at = shape.attributes.position;
+  for (let i = 0; i < at.count; i++) {
+    const [x, y, z] = [at.getX(i), at.getY(i), at.getZ(i)];
+    const edge = Math.max(0, Math.abs(x) / 0.25 - 0.8, Math.abs(y) / 0.21 - 0.8) * 5; // rounded
+    const wave = 0.004 * Math.sin(x * 31 + 1) * Math.sin(y * 27) - 0.012 * edge ** 2;
+    const middle = Math.min(1, Math.hypot(x, y) / 0.13); // pressed flat under the thing
+    at.setZ(i, z - 0.025 + (z > 0 ? wave * middle : 0));
+  }
+  shape.computeVertexNormals();
+  return new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ map }));
+}
+
+// towel: it stands on a colourful towel instead of a newspaper; 'folded': on a folded one. plain: a mug without any pattern. Returns { canvas, thing, look({ around, height,
 // far, off }), only(take), lining(on), light(share), flip(on) }; degrees.
 export function world({ plain = false, towel = false, width = 960, height: tall = 1280 } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(width, tall, false);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x9a948a);
+  scene.background = new THREE.Color(towel === 'folded' ? 0x24221f : 0x9a948a);
   const soft = new THREE.AmbientLight(0xffffff, 2);
   const lamp = new THREE.DirectionalLight(0xffffff, 1.4);
   lamp.position.set(0.5, 1, 1);
@@ -84,12 +122,13 @@ export function world({ plain = false, towel = false, width = 960, height: tall 
   const thing = mug(260, { plain, bands: !plain });
   thing.position.y = 0.111;
   scene.add(thing);
-  const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.6), new THREE.MeshLambertMaterial({ map: towel ? cloth() : newsprint() }));
+  const thick = towel === 'folded';
+  const paper = thick ? folded() : new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.6), new THREE.MeshLambertMaterial({ map: towel ? cloth() : newsprint() }));
   paper.rotation.x = -Math.PI / 2;
   scene.add(paper);
-  const table = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshLambertMaterial({ color: 0x8a6f52 }));
+  const table = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshLambertMaterial({ color: thick ? 0x17181c : 0x8a6f52 }));
   table.rotation.x = -Math.PI / 2;
-  table.position.y = -0.002;
+  table.position.y = thick ? -0.05 : -0.002;
   scene.add(table);
   // Newspaper that nestles against the inner wall and the floor.
   const print = pattern(300);

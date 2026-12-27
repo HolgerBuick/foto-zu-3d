@@ -26,7 +26,8 @@ const TURNS = 34; // pictures when the object is turned in the hand
 const BLAND = 150; // spots; an underlay with fewer has too little pattern
 const NOTHING = 30; // glimpses without anything on the underlay before asking about it
 const NEARBY = 10; // degrees another ring must be nearer to be gone for first
-const AHEAD = 5; // pictures waiting to be looked at
+const AHEAD = 5; // pictures waiting to be looked at: then a rest
+const CAUGHT = 1; // so many may still wait when it goes on
 const POSES = 3; // so often it may be laid down another way
 const PATIENCE = 25000; // ms to wait for what the latest pictures show
 
@@ -47,6 +48,8 @@ const ring = (name, cells, low, high, extra = {}) => ({
   // cell; given: given up, no picture is wanted any more.
   cells: Array.from({ length: cells }, (_, k) => ({ angle: (360 * k) / cells, shot: null, tries: 0, given: false })),
 });
+
+const REST = 'Kurze Pause. Ich schaue mir erst die letzten Bilder an und sage dir, wenn es weitergeht.';
 
 const TEXT = {
   ring: 'Geh jetzt langsam um den Gegenstand herum. Ich mache die Bilder selbst.',
@@ -157,6 +160,7 @@ export function createDirector({ now: start = 0 } = {}) {
   let byHand = null; // 'hand' or 'view': pictures are taken as the view changes
   let waiting = 0; // since when the latest pictures are waited for
   let from = null; // heading when they last got on
+  let resting = false; // too far ahead of what has been looked at
 
   let grounded = false; // the empty underlay is known
   let empties = 0; // pictures of it
@@ -171,6 +175,7 @@ export function createDirector({ now: start = 0 } = {}) {
 
   const all = () => [...shots.values()];
   const alive = () => all().filter((s) => s.ok !== false);
+  const unseen = () => all().filter((s) => s.ok === null && s.lying === lying).length;
   const say = (text, { urgent = false, again = 6000 } = {}) => {
     const at = current?.now ?? start;
     if (spoken.text === text && at - spoken.at < again) return;
@@ -186,7 +191,7 @@ export function createDirector({ now: start = 0 } = {}) {
   const enter = (next, text = TEXT[next.name]) => {
     stage = next;
     mode = 'walk';
-    half = stuck = false;
+    half = stuck = resting = false;
     moved = current?.now ?? start;
     say(text, { urgent: true, again: 0 });
   };
@@ -265,7 +270,7 @@ export function createDirector({ now: start = 0 } = {}) {
     }
     if (!waiting) {
       waiting = now;
-      say('Einen Moment, ich schaue mir die letzten Bilder an.', { urgent: true });
+      say(REST, { urgent: true });
     }
     mode = 'wait';
     return false;
@@ -404,9 +409,18 @@ export function createDirector({ now: start = 0 } = {}) {
 
   function walk({ now, heading, tilt, sharp }) {
     // Not too far ahead: if the thing was moved, all pictures since are lost.
-    if (grounded && all().filter((s) => s.ok === null && s.lying === lying).length >= AHEAD) {
+    // Then a real rest, long enough to be worth it, not a halt after every picture.
+    if (grounded && unseen() >= (resting ? CAUGHT + 1 : AHEAD)) {
+      if (!resting) say(REST, { urgent: true, again: 0 });
+      resting = true;
       moved = now;
-      return say('Einen Moment, ich schaue mir die letzten Bilder an.', { again: 9000 });
+      return;
+    }
+    if (resting) {
+      // Nothing is taken yet: the camera has to come back first.
+      resting = false;
+      moved = lastShot = now;
+      return say('Weiter geht es. Folge dem Pfeil.', { urgent: true, again: 0 });
     }
     const main = stage.name === 'ring';
     // The first picture says where this round begins.
@@ -562,7 +576,10 @@ export function createDirector({ now: start = 0 } = {}) {
       past = [...past.filter((p) => now - p.now < 700), sense];
       from ??= heading;
       if (mode === 'ground') return empty(sense);
-      if (mode === 'wait') proceed();
+      if (mode === 'wait') {
+        proceed();
+        return null; // the camera rested, see view()
+      }
       if (mode === 'turn') return follow(sense) ?? null;
       if (mode !== 'walk') return null;
       // The view changes although the phone stays: it is the object that moves.
@@ -753,6 +770,7 @@ export function createDirector({ now: start = 0 } = {}) {
       return mode;
     },
     view() {
+      const rest = mode === 'wait' || (mode === 'walk' && resting) ? unseen() : null;
       const to = target();
       const move = mode === 'ask' ? QUESTIONS[question].move ?? null : mode === 'look' ? 'put' : mode === 'turn' && byHand === 'hand' ? 'turn' : null;
       const rings = stages.filter((s) => s.lying === lying && s.name !== 'light');
@@ -760,6 +778,9 @@ export function createDirector({ now: start = 0 } = {}) {
       return {
         mode,
         question: mode === 'ask' ? QUESTIONS[question] : null,
+        // While it calculates, nothing is taken and the camera may rest: how many pictures
+        // are still to be looked at; otherwise null.
+        rest,
         // How the thing may be moved now, null: it must not be; and where it belongs, seen
         // from here: [to the right, away], in its own widths.
         move,
@@ -767,7 +788,7 @@ export function createDirector({ now: start = 0 } = {}) {
         // 1: too close, go further away, -1: too far.
         reach: (current?.now ?? start) - reach.at < 6000 && ['look', 'walk', 'turn'].includes(mode) ? reach.value : 0,
         // Degrees to the place where the next picture is taken.
-        off: to && Math.hypot(single(stage) ? 0 : to.by, 1.5 * outside(stage)),
+        off: to && rest === null ? Math.hypot(single(stage) ? 0 : to.by, 1.5 * outside(stage)) : null,
         stage: stage?.name ?? null,
         lying,
         taken: list.length,

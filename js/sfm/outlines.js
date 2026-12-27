@@ -13,12 +13,12 @@ const FAIR = 0.6; // and less than this are of no use
 const DOUBT = 0.2; // share of outlines that may be wrong, as a rule
 
 // The line through the middle of an outline.
-function rayOf({ R, t, box, focal, width, height, astray }) {
+function rayOf({ R, t, box, focal, width, height, astray, unsure }) {
   const back = flip(R);
   const x = (box.x0 + box.x1 + 1) / 2 - width / 2;
   const y = (box.y0 + box.y1 + 1) / 2 - height / 2;
   return {
-    astray,
+    astray: astray || unsure,
     eye: times(back, t).map((v) => -v),
     to: unit(times(back, [x / focal, y / focal, 1])),
     wide: Math.hypot(box.x1 - box.x0, box.y1 - box.y0) / 2 / focal, // half its size at distance 1
@@ -106,16 +106,22 @@ export const solidOf = ({ field, size: [nx, ny], origin, step }) => {
   return solid;
 };
 
-// How well the outline v and the shape cover each other, seen from there (0..1).
-function overlap(v, solid, step) {
+// Where the shape shows in the picture v, in squares of `cell` pixels, w in a row.
+function shadeOf(v, solid, cell) {
   const q = [0, 0, 0];
-  const cell = Math.max(2, 1.5 * step * v.zoom); // a little larger than a voxel appears
   const w = Math.ceil(v.width / cell) + 1;
   const filled = new Uint8Array(w * (Math.ceil(v.height / cell) + 1));
   for (const X of solid) {
     apply(v.P, X[0], X[1], X[2], q);
     if (q[0] >= 0 && q[1] >= 0 && q[0] < v.width && q[1] < v.height) filled[Math.floor(q[1] / cell) * w + Math.floor(q[0] / cell)] = 1;
   }
+  return { filled, w };
+}
+
+// How well the outline v and the shape cover each other, seen from there (0..1).
+function overlap(v, solid, step) {
+  const cell = Math.max(2, 1.5 * step * v.zoom); // a little larger than a voxel appears
+  const { filled, w } = shadeOf(v, solid, cell);
   let all = 0;
   let good = 0;
   for (let y = 1; y < v.height; y += 3) {
@@ -191,7 +197,26 @@ export async function refocus({ views, ball, spots = [] }, again, tell) {
     return trusted.length >= 3;
   };
   if (!learn() || !learn()) return [];
-  if (views.every((v) => fits(v) >= GOOD)) return [];
+  // Outlines that may have what it stands on in them: only the part where the thing is, as
+  // those know that surely are without it.
+  const sure = trusted.filter((v) => !v.unsure && fits(v) >= GOOD);
+  const tight = sure.length >= 6 ? solidOf(vote(sure, ball, 0.06)) : solid;
+  for (const v of views) {
+    if (!v.unsure || fits(v) >= GOOD) continue;
+    const cell = Math.max(2, 1.5 * grid.step * v.zoom);
+    const { filled, w } = shadeOf(v, tight, cell);
+    const near = (x, y) => [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => filled[Math.floor(Math.max(0, y / cell + 0.5 * b)) * w + Math.floor(Math.max(0, x / cell + 0.5 * a))]);
+    const mask = v.mask.map((m, i) => (m && near((i % v.width) + 0.5, ((i / v.width) | 0) + 0.5) ? 1 : 0));
+    const box = boundingBox(mask, v.width, v.height);
+    if (!box) continue;
+    const clear = signedDistance(mask, v.width, v.height);
+    const sdf = v.hand ? signedDistance(mask.map((m, i) => m | v.hand[i]), v.width, v.height) : clear;
+    if (fits({ ...v, clear, sdf }) < GOOD) continue;
+    Object.assign(v, { mask, box, clear, sdf, open: box.clipped, maybe: null });
+    changed.add(v);
+  }
+  if (changed.size) trusted = views.filter((v) => fits(v) > FAIR);
+  if (!changed.size && views.every((v) => fits(v) >= GOOD)) return [];
   const most = 2 * views.length;
   const end = performance.now() + PATIENCE;
   for (let k = 0; k < most && !failures && performance.now() < end; k++) {
@@ -244,7 +269,7 @@ export async function refocus({ views, ball, spots = [] }, again, tell) {
   const result = views.filter((v) => !trusted.includes(v) && !changed.has(v)).map(({ number }) => ({ number, astray: true }));
   for (const v of changed) {
     const { number, mask, box, clear, sdf } = v;
-    result.push({ number, mask, box, clear, sdf, maybe: null, astray: !trusted.includes(v), tex: await again.crop(number, box) });
+    result.push({ number, mask, box, clear, sdf, maybe: null, astray: !trusted.includes(v), unsure: false, tex: await again.crop(number, box) });
   }
   return result;
 }

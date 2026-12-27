@@ -17,7 +17,8 @@ Finger drehen kann. Alles wird auf dem Handy berechnet, Fotos werden nie hochgel
 hinlegen und auf den Knopf tippen; alles Weitere sagt die App, laut und auf dem Bildschirm:
 
 - Zuerst nimmt sie zweimal nur die leere Unterlage auf. So hält sie ein buntes Handtuch
-  später nicht für einen Teil des Gegenstands. Danach stellst du ihn darauf.
+  später nicht für einen Teil des Gegenstands. Danach stellst du ihn darauf. Am besten geht es
+  mit etwas Unregelmäßigem wie einer Zeitung; lauter gleiche Punkte oder Karos sind schwieriger.
 - Über dem Kamerabild liegt groß und durchsichtig die **Windrose**. Unten bist du, in der Mitte
   steht der Gegenstand. Hell: fehlt noch, gelb: aufgenommen, grün: passt zu den anderen. Pfeile
   zeigen zum nächsten fehlenden Bild, das Handy höher oder tiefer, näher ran oder weiter weg.
@@ -31,6 +32,9 @@ hinlegen und auf den Knopf tippen; alles Weitere sagt die App, laut und auf dem 
 - Sie sagt, wohin du gehst und wie hoch du das Handy hältst, löst an der richtigen Stelle
   selbst aus und merkt, wann du einmal herum bist.
 - Sie rechnet schon während der Aufnahme mit. Oben rechts wächst eine kleine Vorschau.
+- Kommt das Handy nicht nach, macht sie eine **Pause**: Das Kamerabild steht still, die Windrose
+  verschwindet, und die ganze Kraft geht ins Rechnen. Lass das Handy so lange ruhig sinken, aber
+  den Gegenstand stehen. Ein Ton und „Weiter geht es“ sagen, wann es weitergeht.
 - Verwackelte, angeschnittene und unbrauchbare Bilder löscht sie und schickt dich genau
   dorthin zurück, wo eins fehlt.
 - Liegt eine Seite im Schatten, lässt sie dich die Unterlage mitsamt dem Gegenstand drehen
@@ -161,7 +165,7 @@ When adding a file, also list it in `sw.js` and raise the cache number there.
 
 Test (needs Playwright with Chromium): `node test/e2e.mjs`.
 Choice of pictures (Node only): `node test/pick.mjs`.
-The guide: its decisions with simulated people, `node test/director.mjs` (Node only); the calculation running along, `node test/early.mjs [plain]`; everything from the first tap to the model, `node test/guide.mjs mug|plain|hand|towel [folder]` (`towel`: the thing is pushed aside and put back). The empty underlay, and noticing that the thing was moved: `node test/underlay.mjs towel|plain|news [folder]`. The inside of a plain cup, with and without newspaper in it: `node test/lining.mjs none|lined|guess [picture.png]`.
+The guide: its decisions with simulated people, `node test/director.mjs` (Node only); the calculation running along, `node test/early.mjs [plain]`; everything from the first tap to the model, `node test/guide.mjs mug|plain|hand|towel [folder]` (`towel`: the thing is pushed aside and put back). The empty underlay, and noticing that the thing was moved: `node test/underlay.mjs towel|plain|news|folded [folder]` (`folded`: a thick, wavy towel with regular dots). A share of outlines with the towel in them: `node test/mixed.mjs [0..1]`. The inside of a plain cup, with and without newspaper in it: `node test/lining.mjs none|lined|guess [picture.png]`.
 Free photos: `node test/free.mjs [picture.png] [plain | number of motifs] [later]` (fewer motifs are harder; `later`: a few photos added afterwards). What people see meanwhile: `node test/making.mjs`. Automatic pictures and video: `node test/film.mjs camera|quick|file` (`camera picture.png poor`: is there a warning in time?). A sliding plate: `node test/slip.mjs`. Hollows (Node only): `node test/depth.mjs`. Being closed midway: `node test/resume.mjs`, and late in a long calculation, which must not start over: `node test/notes.mjs`. Recognition that fails to load: `node test/blind.mjs`. Round, shiny and clear things (Node only): `node test/round.mjs`. Plain things without a pattern (Node only): `node test/looks.mjs`; thin ones: `node test/thin.mjs`. What the app advises for them, a newspaper: `node test/news.mjs`. A cup turned by hand in large steps: `node test/cup.mjs`. A recognition that gets stuck, and giving up: `node test/stuck.mjs`. Graphics chip: `node test/gpu.mjs`. Bad input (Node only): `node test/robust.mjs`. Loose pieces no photo shows (Node only): `node test/phantom.mjs`. Outlines that show only a part, like the picture on a box (Node only): `node test/parts.mjs`. Photos lost by a slip, a bad file or a tap at the wrong moment, and starting without a network: `node test/keep.mjs`
 
 Which algorithms could help with what is collected in [ALGORITHMEN.md](ALGORITHMEN.md) (German).

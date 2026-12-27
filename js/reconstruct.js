@@ -48,6 +48,7 @@ export const work = {
 //   maybe  optional, 1 = perhaps a part of the object the outline lacks
 //   focal  optional, focal length in mask pixels, as noted in the photo file
 //   early  optional, { R, t, focal }: the camera as found while taking pictures
+//   unsure optional: what it stands on may be in the outline, unlike in the other photos
 //   lined  optional: something was put into the object to measure its inside, which
 //          must not show in the model
 // progress(step, part): the steps are named in steps.js.
