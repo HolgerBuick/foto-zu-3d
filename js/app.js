@@ -1,4 +1,4 @@
-import { segment, outline, complete, besides, boundingBox } from './segment.js';
+import { segment, outline, complete, besides, boundingBox, overlooked } from './segment.js';
 import { spreadHands } from './hands.js';
 import { cutOut, develop, encode, load, redevelop, shrink } from './photos.js';
 import { picturesOf, watchForPictures } from './frames.js';
@@ -6,7 +6,7 @@ import { createViewer } from './viewer.js';
 import { demoPhotos } from './demo.js';
 import { lookOf, toGlb, withLook } from './glb.js';
 import { abandon, atOnce, lookAgain, onLoading, oneByOne, recognise, warmUp, releaseRecogniser } from './recognise.js';
-import { watchForStillness, beep } from './capture.js';
+import { watchForStillness, beep, sound } from './capture.js';
 import * as making from './making.js';
 import { forget, noteFor } from './notes.js';
 import { pick } from './pick.js';
@@ -14,6 +14,7 @@ import { zip } from './zip.js';
 import { overview } from './report.js';
 import { watchLinks } from './live.js';
 import { startGuide } from './guide.js';
+import { watchUnderlay } from './underlay.js';
 import { voice } from './voice.js';
 import { waysFor, steep } from './steps.js';
 import { changeModel,
@@ -29,7 +30,8 @@ const $ = (id) => document.getElementById(id);
 //   point: where in the picture the object is, 0..1,
 //   planned: number of photos wanted, when taken with the camera
 // With the guide photos also have: lying, number of the way the object lay; lined, whether
-// something was put into it for its inside; early, the camera as calculated meanwhile.
+// something was put into it for its inside; early, the camera as calculated meanwhile;
+// bare, where the empty underlay shows (sfm/underlay.js), or null.
 let rounds = [];
 let round = null; // the one being photographed or inspected
 let selected = 0; // photo within `round`
@@ -38,6 +40,7 @@ let glb = null; // the model on display
 let stream = null;
 let tilt = null; // degrees the camera looks down, from the motion sensor
 let heading = null; // degrees the camera has turned around the upright, from the same
+let down = null; // where down is, seen from the camera: [to the right, down, ahead]
 let watcher = null;
 let wakeLock = null;
 let replaced = null; // { rounds, zoom } that come back if the camera takes no photo
@@ -67,9 +70,9 @@ function save() {
       })),
     };
     for (const photo of all) {
-      const { id, sure = null, hand = null, focal = null, url, blob } = photo;
+      const { id, sure = null, hand = null, bare = null, focal = null, url, blob } = photo;
       if (photo.stored === sure) continue;
-      await savePhoto({ id, sure, hand, focal, url, jpeg: await blob.arrayBuffer() });
+      await savePhoto({ id, sure, hand, bare, focal, url, jpeg: await blob.arrayBuffer() });
       photo.stored = sure;
     }
     await saveWork(work);
@@ -99,7 +102,7 @@ async function readStored(id) {
   const entry = id && (await readPhoto(id));
   if (!entry) return null;
   const photo = await redevelop(new Blob([entry.jpeg], { type: 'image/jpeg' }));
-  return { ...photo, id, url: entry.url, sure: entry.sure, hand: entry.hand ?? null, focal: entry.focal ?? undefined, stored: entry.sure };
+  return { ...photo, id, url: entry.url, sure: entry.sure, hand: entry.hand ?? null, bare: entry.bare ?? null, focal: entry.focal ?? undefined, stored: entry.sure };
 }
 
 // After the phone has thrown the app out of memory: carry on where it was.
@@ -185,7 +188,7 @@ function study(photo, r) {
   if (!smart(r) || photo.sure) return null;
   const { point } = r;
   // On a plate the hand is gone when the photo is taken.
-  if (photo.study?.point !== point) photo.study = { point, done: find(photo, point, r.kind !== 'plate') };
+  if (photo.study?.point !== point) photo.study = { point, done: find(photo, point, r.kind !== 'plate', r.underlay) };
   return photo.study.done;
 }
 
@@ -200,9 +203,30 @@ onLoading((now, all) => {
 });
 
 let failures = 0; // in a row; most often memory was short for a moment, or the connection
-async function find(photo, point, hands) {
+async function find(photo, point, hands, underlay) {
   try {
-    const { sure, hand } = await recognise(photo, point, hands);
+    // At the same time: where does the empty underlay show?
+    const fov = Number($('zoom').value);
+    const ground = photo.bare || !underlay?.known ? null : underlay.find(photo, fov);
+    let { sure, hand } = await recognise(photo, point, hands);
+    const lies = await ground;
+    if (lies) {
+      Object.assign(photo, { bare: lies.bare, lies: lies.H, nothing: !lies.odd });
+      // It took the underlay, or only a part of the thing, for the thing: look again there.
+      const { rgba, width, height } = photo;
+      const shape = (list) => outline(list, rgba, width, height, 0, lies.bare);
+      const share = (list) => list.reduce((n, v, p) => n + (v && lies.bare[p] === 0), 0) / Math.max(1, list.reduce((n, v) => n + v, 0));
+      const now = lies.odd && shape(sure);
+      const there = now && overlooked(now, hand, lies.bare, width, height);
+      if (there) {
+        const again = (await recognise(photo, there, false)).sure;
+        const other = shape(again);
+        if (other[Math.floor(there[1] * height) * width + Math.floor(there[0] * width)] && share(other) > 0.4) {
+          const part = share(now) > 0.4;
+          sure = part ? sure.map((v, p) => Math.max(v, again[p])) : again;
+        }
+      }
+    }
     if (photo.study?.point === point) Object.assign(photo, { sure, hand }); // else asked again meanwhile
     failures = 0;
   } catch (error) {
@@ -214,7 +238,7 @@ async function find(photo, point, hands) {
     if (++failures < 3) {
       await releaseRecogniser();
       await new Promise((resume) => setTimeout(resume, 1000));
-      return find(photo, point, hands);
+      return find(photo, point, hands, underlay);
     }
     if (photo.study?.point === point) photo.study = null; // the next one to ask tries again
     $('status').textContent = 'Die Objekterkennung ließ sich gerade nicht laden (Internet?). Die App versucht es später noch einmal.';
@@ -246,7 +270,7 @@ async function prepare() {
 function mask(photo, r) {
   const { background } = r;
   const sensitivity = Number($('sensitivity').value);
-  if (smart(r) && photo.sure) return outline(photo.sure, photo.rgba, photo.width, photo.height, sensitivity);
+  if (smart(r) && photo.sure) return outline(photo.sure, photo.rgba, photo.width, photo.height, sensitivity, photo.bare);
   const bg = background && sameSize(background, photo) ? background.rgba : null;
   return segment(photo.rgba, bg, photo.width, photo.height, sensitivity);
 }
@@ -338,7 +362,7 @@ async function outlines(r, tell) {
       if (!added.length) continue;
       const { sure, rgba, width, height } = r.photos[i];
       for (const p of added) sure[p] = 255; // the preview shows it, too
-      masks[i] = outline(sure, rgba, width, height, Number($('sensitivity').value));
+      masks[i] = outline(sure, rgba, width, height, Number($('sensitivity').value), r.photos[i].bare);
     }
   }
   return masks;
@@ -553,6 +577,9 @@ function onTilt({ alpha, beta, gamma }) {
     heading = Math.atan2(-Math.cos(a) * Math.sin(c) - Math.sin(a) * Math.sin(b) * Math.cos(c), -Math.sin(a) * Math.sin(c) + Math.cos(a) * Math.sin(b) * Math.cos(c)) / rad;
   }
   tilt = Math.asin(Math.cos(beta * rad) * Math.cos(gamma * rad)) / rad;
+  // In the picture, which turns with the screen.
+  const [x, y, turned] = [Math.cos(beta * rad) * Math.sin(gamma * rad), Math.sin(beta * rad), (screen.orientation?.angle ?? 0) * rad];
+  down = [x * Math.cos(turned) + y * Math.sin(turned), y * Math.cos(turned) - x * Math.sin(turned), Math.cos(beta * rad) * Math.cos(gamma * rad)];
 }
 
 // Without the recogniser the app compares with a photo of the empty scene.
@@ -763,7 +790,7 @@ async function photograph(index, kind, again = false, guided = false) {
   try {
     // iPhones ask for permission, which must happen directly after the tap.
     await window.DeviceOrientationEvent?.requestPermission?.().catch(() => {});
-    tilt = heading = null;
+    tilt = heading = down = null;
     window.addEventListener('deviceorientation', onTilt);
     stream = await navigator.mediaDevices.getUserMedia({
       video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1440 } },
@@ -820,7 +847,8 @@ async function photograph(index, kind, again = false, guided = false) {
 }
 const STARTERS = ['cameraGuide', 'cameraFree', 'camera', 'second2', 'resume2'];
 $('cameraGuide').onclick = () => {
-  voice.wake(); // later it would not be allowed any more
+  voice.wake();
+  sound(); // later it would not be allowed any more
   photograph(0, 'free', false, true);
 };
 $('cameraFree').onclick = () => photograph(0, 'free');
@@ -828,28 +856,36 @@ $('camera').onclick = () => photograph(0, 'plate');
 $('second2').onclick = () => photograph(1, rounds[0].kind === 'plate' ? 'plate' : 'free');
 $('resume2').onclick = () => photograph(0, rounds.at(-1).kind, true);
 
+// What lies over the camera picture is centred on the part above the controls.
+new ResizeObserver(([{ target }]) => $('capture').style.setProperty('--panel', `${target.offsetHeight}px`)).observe(document.querySelector('#capture .panel'));
+
 // ---------- With the guide ----------
 
 let guide = null;
 let build1 = false; // everything is there: calculate as soon as the camera is closed
 
 function accompany(r) {
-  $('mute').textContent = voice.muted ? 'Ton an' : 'Ton aus';
+  $('mute').textContent = voice.muted ? 'Stimme an' : 'Stimme aus';
   $('mute').hidden = !voice.possible;
   const snap = () => shrink($('video'), $('video').videoWidth, $('video').videoHeight);
-  return startGuide({
+  const underlay = watchUnderlay();
+  r.underlay?.stop();
+  r.underlay = underlay;
+  const fov = Number($('zoom').value);
+  const own = startGuide({
     video: $('video'),
-    ui: { text: $('hint'), map: $('map'), arrow: $('arrow'), answers: $('answers'), skip: $('skip'), shape: $('shape') },
-    fov: Number($('zoom').value),
+    ui: { text: $('hint'), map: $('map'), touch: $('touch'), answers: $('answers'), skip: $('skip'), shape: $('shape') },
+    fov,
     compass: () => ({ heading, tilt }),
     async take(marks) {
       const large = snap(); // now, not when the others are done
+      const now = down;
       r.tilt ??= tilt;
       $('flash').classList.remove('on');
       void $('flash').offsetWidth;
       $('flash').classList.add('on');
       const own = developing.then(async () => {
-        const photo = Object.assign(await develop(large), marks);
+        const photo = Object.assign(await develop(large), marks, { down: now });
         r.photos.push(photo);
         if (r.photos.length === 1) navigator.storage?.persist?.();
         save();
@@ -861,12 +897,16 @@ function accompany(r) {
     glimpse: () => {
       const { canvas, context } = shrink($('video'), $('video').videoWidth, $('video').videoHeight, 640);
       const { width, height } = canvas;
-      return { width, height, rgba: context.getImageData(0, 0, width, height).data };
+      return { width, height, rgba: context.getImageData(0, 0, width, height).data, down };
     },
+    learn: (photo, first) => underlay.learn(photo, fov, first),
+    unlearn: () => underlay.forget(),
     async look(photo) {
       await study(photo, r);
       if (smart(r) && !photo.sure) throw new Error('not recognised');
-      return { mask: mask(photo, r) };
+      // Nothing but the empty underlay to be seen: then whatever was recognised is not it.
+      const found = photo.nothing ? new Uint8Array(photo.width * photo.height) : mask(photo, r);
+      return { mask: found, stand: underlay.stand(photo, fov, found) };
     },
     drop(photos) {
       r.photos = r.photos.filter((p) => !photos.includes(p));
@@ -886,11 +926,18 @@ function accompany(r) {
       $('capture').close();
     },
   });
+  $('tone').textContent = own.tuner.silent ? 'Signal an' : 'Signal aus';
+  return own;
 }
 
 $('mute').onclick = () => {
   voice.muted = !voice.muted;
-  $('mute').textContent = voice.muted ? 'Ton an' : 'Ton aus';
+  $('mute').textContent = voice.muted ? 'Stimme an' : 'Stimme aus';
+};
+$('tone').onclick = () => {
+  const { tuner } = guide;
+  tuner.silent = !tuner.silent;
+  $('tone').textContent = tuner.silent ? 'Signal an' : 'Signal aus';
 };
 
 let links = null; // checks whether the pictures fit together
@@ -950,6 +997,7 @@ $('capture').onclose = async () => {
   await developing;
   const wanted = Number($('count').value);
   const { photos } = round;
+  if (!photos.length) round.underlay?.stop();
   if (!photos.length && replaced?.rounds.length) {
     rounds = replaced.rounds;
     round = rounds.at(-1);
@@ -1114,7 +1162,7 @@ async function build(count, resumed = false) {
         if (box.clipped) clipped++;
         const { width, height, hand, focal, lying, lined, early } = photo;
         const plain = r.kind === 'plate';
-        const maybe = plain || !smart(r) ? null : besides(photo.rgba, m, hand, width, height);
+        const maybe = plain || !smart(r) ? null : besides(photo.rgba, m, hand, width, height, photo.bare);
         // Leave room for parts that turn out later to belong to the object.
         const margin = plain ? 4 : Math.round(0.25 * Math.max(box.x1 - box.x0, box.y1 - box.y0));
         const most = plain && count === 1 ? Infinity : sharpness * Math.min(1.6e6, 5e7 / r.photos.length);
@@ -1148,7 +1196,7 @@ async function build(count, resumed = false) {
       const photo = photoOf.get(n);
       if (box) return cutOut(photo, box, Math.round(0.25 * Math.max(box.x1 - box.x0, box.y1 - box.y0)), sharpness * Math.min(1.6e6, 5e7 / total));
       const looks = await lookAgain(photo, points);
-      return looks.map((sure) => outline(sure, photo.rgba, photo.width, photo.height, Number($('sensitivity').value)));
+      return looks.map((sure) => outline(sure, photo.rgba, photo.width, photo.height, Number($('sensitivity').value), photo.bare));
     });
     await releaseRecogniser();
     making.tell('save', 0);
@@ -1181,6 +1229,7 @@ async function build(count, resumed = false) {
   } finally {
     attempt = 0;
     halt = null;
+    for (const r of rounds) r.underlay?.stop(); // all photos have been looked at
     save();
     maySleep();
     for (const id of locked) $(id).disabled = false;

@@ -182,15 +182,82 @@ export function boundingBox(mask, width, height) {
   return { x0, y0, x1, y1, area, clipped: x0 <= 0 || y0 <= 0 || x1 >= width - 1 || y1 >= height - 1 };
 }
 
+// How far every marked pixel is from the next one that is not, in steps; beyond the
+// edge of the picture it goes on.
+function depth(mask, width, height) {
+  const d = Int32Array.from(mask, (v) => (v ? width + height : 0));
+  const pass = (from, to, by) => {
+    for (let p = from; p !== to; p += by) {
+      if (!d[p]) continue;
+      const x = p % width;
+      const [beside, above] = [by > 0 ? x > 0 : x < width - 1, by > 0 ? p >= width : p < d.length - width];
+      if (beside) d[p] = Math.min(d[p], d[p - by] + 1);
+      if (above) d[p] = Math.min(d[p], d[p - by * width] + 1);
+    }
+  };
+  pass(0, d.length, 1);
+  pass(d.length - 1, -1, -1);
+  return d;
+}
+
+// A corner of the cloth that was not to be seen while it was empty may cling to the
+// object. Then it hangs on by a narrow place, and goes on to the edge of the picture.
+function release(mask, bare, width, height) {
+  if (!boundingBox(mask, width, height)?.clipped) return;
+  const reach = Math.round(width * 0.03);
+  const deep = depth(mask, width, height).map((v) => (v > reach ? 1 : 0));
+  const known = ({ pixels }) => pixels.reduce((n, p) => n + (bare[p] === 0 ? 1 : 0.1), 0);
+  const cores = regions(deep, width, 1);
+  if (!cores.length) return;
+  const core = cores.reduce((a, b) => (known(b) > known(a) ? b : a));
+  // Lets the core grow back to where it was.
+  const own = new Uint8Array(mask.length);
+  let edge = core.pixels;
+  for (const p of edge) own[p] = 1;
+  for (let k = 0; k < reach * 1.5; k++) {
+    const next = [];
+    for (const p of edge) {
+      const x = p % width;
+      for (const q of [x ? p - 1 : -1, x < width - 1 ? p + 1 : -1, p - width, p + width]) {
+        if (q < 0 || q >= own.length || own[q] || !mask[q]) continue;
+        own[q] = 1;
+        next.push(q);
+      }
+    }
+    edge = next;
+  }
+  const rest = mask.map((v, p) => (v && !own[p] ? 1 : 0));
+  for (const part of regions(rest, width, 1)) {
+    if (part.border && part.pixels.filter((p) => bare[p] === 0).length < 0.3 * part.pixels.length) for (const p of part.pixels) mask[p] = 0;
+  }
+}
+
+// A large part that surely is not the underlay, but was not recognised: a place well
+// inside it, 0..1, or null.
+export function overlooked(mask, hand, bare, width, height) {
+  const rest = mask.map((v, p) => (!v && !hand?.[p] && bare[p] === 0 ? 1 : 0));
+  const d = depth(rest, width, height);
+  const deep = d.map((v) => (v > width * 0.012 ? 1 : 0));
+  const area = mask.reduce((a, b) => a + b, 0);
+  const part = regions(deep, width, 1).reduce((a, b) => (b.pixels.length > (a?.pixels.length ?? 0) ? b : a), null);
+  if (!part || part.pixels.length < Math.max(0.05 * area, 0.002 * mask.length)) return null;
+  const p = part.pixels.reduce((a, b) => (d[b] > d[a] ? b : a));
+  return [((p % width) + 0.5) / width, (Math.floor(p / width) + 0.5) / height];
+}
+
+const shows = (bare, p) => Boolean(bare) && (bare[p] === 1 || bare[p] === 2);
+
 // Outline from the recogniser's result. sensitivity: -1.5 (less) .. 1.5 (more).
-export function outline(sure, rgba, width, height, sensitivity = 0) {
+// bare: from sfm/underlay.js, where the empty underlay shows, or null.
+export function outline(sure, rgba, width, height, sensitivity = 0, bare = null) {
   const threshold = 128 - sensitivity * 65;
-  let mask = Uint8Array.from(sure, (v) => (v > threshold ? 1 : 0));
+  let mask = Uint8Array.from(sure, (v, p) => (v > threshold && !shows(bare, p) ? 1 : 0));
   mask = morph(mask, width, height, (n) => n >= 5);
   const parts = regions(mask, width, 1);
   if (!parts.length) return mask;
   const main = parts.reduce((a, b) => (b.pixels.length > a.pixels.length ? b : a));
   for (const part of parts) if (part !== main) for (const p of part.pixels) mask[p] = 0;
+  if (bare) release(mask, bare, width, height);
 
   // Openings (a cup handle) look like the surroundings; other gaps are mistakes.
   const colour = (pixels) => [0, 1, 2].map((k) => median(pixels.map((p) => rgba[p * 4 + k])));
@@ -214,6 +281,8 @@ export function outline(sure, rgba, width, height, sensitivity = 0) {
   for (const hole of holes) {
     if (hole.border) continue;
     const small = hole.pixels.length < main.pixels.length * 0.004;
+    // Its very pattern is to be seen: that is surely an opening.
+    if (!small && bare && hole.pixels.filter((p) => bare[p] === 2).length > 0.4 * hole.pixels.length) continue;
     if (small || !usual || difference(...colour(hole.pixels), ...usual) > 14) for (const p of hole.pixels) mask[p] = 1;
   }
   return mask;
@@ -280,9 +349,9 @@ export function complete(photos, masks) {
 
 // What touches the object and stands out from a plain background just like it, but
 // was not recognised as part of it: perhaps a handle. null if that is hard to say.
-export function besides(rgba, mask, hand, width, height) {
+export function besides(rgba, mask, hand, width, height, bare = null) {
   const all = segment(rgba, null, width, height);
-  const rest = all.map((v, i) => (v && !mask[i] && !hand?.[i] ? 1 : 0));
+  const rest = all.map((v, i) => (v && !mask[i] && !hand?.[i] && !shows(bare, i) ? 1 : 0));
   const area = mask.reduce((a, b) => a + b, 0);
   const out = new Uint8Array(mask.length);
   let count = 0;

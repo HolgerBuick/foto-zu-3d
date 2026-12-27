@@ -66,12 +66,16 @@ video { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
 #hint { margin: 0; font-size: 1.05rem; }
 #links { margin: 0; padding: 0.4rem 0.7rem; border-radius: 0.6rem; background: #14532d; color: #fff; font-size: 0.95rem; }
 #links[data-state=poor] { background: #92400e; }
-#capture:not(.guided) :is(#map, #mute, #skip, #arrow, #shape), #capture.guided :is(#ring, #auto, #undo, #shoot, .two, #paceField, #target) { display: none; }
-#map { width: 6rem; height: 6rem; }
+#capture:not(.guided) :is(#map, #mute, #tone, #skip, #touch, #shape), #capture.guided :is(#ring, #auto, #undo, #shoot, .two, #paceField, #target) { display: none; }
+#map { position: absolute; left: 50%; top: calc((100dvh - var(--panel, 14rem)) / 2); width: min(104vw, 100dvh - var(--panel, 14rem) - 1rem); aspect-ratio: 1; transform: translate(-50%, -50%); opacity: .88; pointer-events: none; }
+#touch { position: absolute; left: .6rem; top: calc(.6rem + env(safe-area-inset-top)); margin: 0; max-width: calc(100vw - 9rem); padding: .45rem .8rem; border-radius: 2rem; font-weight: 700; background: #14532de6; color: white; }
+#touch[data-state=still] { background: #7f1d1de6; }
+#touch[data-state=back] { background: #b45309; }
+.guided .panel > * { grid-column: 1 / -1; }
 .guided #hint { font-size: 1.2rem; font-weight: 600; }
 .guided .buttons { margin-top: .6rem; }
+.guided .buttons:not(#answers) button { padding: .3rem .2rem; font-size: .92rem; }
 #answers button { min-height: 3.4rem; font-size: 1.05rem; }
-#arrow { position: absolute; left: 50%; top: 38%; transform: translate(-50%, -50%); font-size: 9rem; line-height: 1; font-weight: 700; color: #ffd166; text-shadow: 0 0 .6rem #000a; pointer-events: none; }
 #shape { position: absolute; right: .6rem; top: calc(.6rem + env(safe-area-inset-top)); width: 7rem; height: 7rem; border-radius: .8rem; background: #0b1020a0; }
 #ring { --part: 0; width: 4rem; height: 4rem; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(closest-side, #111a2e 78%, transparent 80%), conic-gradient(#ffd166 calc(var(--part) * 360deg), #ffffff30 0); }
 #capture { position: fixed; }

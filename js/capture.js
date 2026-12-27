@@ -45,11 +45,21 @@ export function watchForStillness(video, onStill) {
 }
 
 let audio = null;
-// Must first be called from a tap, otherwise phones keep the sound off.
-export function beep(pitch = 880) {
+// What all sounds are made with, or null. Must first be called from a tap, otherwise
+// phones keep the sound off.
+export function sound() {
   try {
     audio ??= new AudioContext();
     audio.resume();
+  } catch {
+    // no sound, no problem
+  }
+  return audio;
+}
+
+export function beep(pitch = 880) {
+  try {
+    sound();
     const tone = audio.createOscillator();
     const volume = audio.createGain();
     tone.frequency.value = pitch;

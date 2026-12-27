@@ -5,20 +5,34 @@
 import { beep } from './capture.js';
 import { createDirector } from './director.js';
 import { difference, glance } from './frames.js';
+import { cue, drawRose } from './rose.js';
 import { boundingBox } from './segment.js';
+import { createTuner } from './tuner.js';
 import { voice } from './voice.js';
 
 const EVERY = 80; // ms between two looks at the camera
 const GLIMPSE = 700; // ms between two closer looks while nothing is taken
+const QUIET = 2000; // ms without a picture before looking closer in between
 const SHAPE = 5; // pictures between two previews
 
-const COLOURS = { open: '#ffffff38', taken: '#ffd166', placed: '#4ade80', given: '#ffffff14' };
+// Whether the thing may be moved now, see view() in director.js.
+const TOUCH = {
+  put: 'Gegenstand hinstellen',
+  under: 'Unterlage tauschen',
+  in: 'Zeitung hineinlegen',
+  out: 'Wegnehmen',
+  round: 'Mitsamt der Unterlage drehen',
+  over: 'Umdrehen erlaubt',
+  back: 'Zurückschieben',
+  turn: 'In der Hand drehen',
+};
 
 // What a picture shows, see judged() in director.js.
 export function survey({ width, height, rgba, hand }, mask) {
   const box = boundingBox(mask, width, height);
   if (!box || box.area < width * height * 0.002) return { missing: true, light: 0, crisp: 0, hand: false };
   const grey = (i) => 0.3 * rgba[i * 4] + 0.55 * rgba[i * 4 + 1] + 0.15 * rgba[i * 4 + 2];
+  const size = Math.max((box.x1 - box.x0) / width, (box.y1 - box.y0) / height);
   const edges = [box.x0 < 2, box.y0 < 2, box.x1 > width - 3, box.y1 > height - 3].filter(Boolean).length;
   let [light, n, crisp, looked, held] = [0, 0, 0, 0, 0];
   for (let y = 2; y < height - 2; y += 2) {
@@ -57,7 +71,8 @@ export function survey({ width, height, rgba, hand }, mask) {
     missing: false,
     cut: edges > 1,
     clipped: edges > 0,
-    small: Math.max((box.x1 - box.x0) / width, (box.y1 - box.y0) / height) < 0.22,
+    size,
+    small: size < 0.22,
     hand: held > 0.004 * looked,
     light: light / Math.max(1, n),
     crisp: crisp / looked,
@@ -111,65 +126,6 @@ function calculator(tell) {
   };
 }
 
-// The rings of pictures seen from above, with the person always at the bottom.
-function drawMap(canvas, { rings, here, to, share, mode }) {
-  const side = canvas.width;
-  const c = canvas.getContext('2d');
-  const RAD = Math.PI / 180;
-  c.clearRect(0, 0, side, side);
-  c.save();
-  c.translate(side / 2, side / 2);
-  if (!rings.length || here === null) {
-    c.lineWidth = side * 0.09;
-    c.strokeStyle = COLOURS.open;
-    c.beginPath();
-    c.arc(0, 0, side * 0.4, 0, 7);
-    c.stroke();
-    c.strokeStyle = COLOURS.taken;
-    c.beginPath();
-    c.arc(0, 0, side * 0.4, -Math.PI / 2, -Math.PI / 2 + share * 2 * Math.PI);
-    c.stroke();
-    return c.restore();
-  }
-  const radius = { ring: 0.4, under: 0.4, low: 0.47, high: 0.29, inside: 0.18, top: 0, underTop: 0 };
-  for (const { name, cells, now } of rings) {
-    const r = radius[name] * side;
-    c.globalAlpha = now || mode !== 'walk' ? 1 : 0.6;
-    for (const { angle, state } of cells) {
-      c.fillStyle = c.strokeStyle = COLOURS[state];
-      c.beginPath();
-      if (!r) {
-        c.arc(0, 0, side * 0.07, 0, 7);
-        c.fill();
-        continue;
-      }
-      // The heading grows when walking to the left; on the map that is clockwise.
-      const a = Math.PI / 2 + (angle - here) * RAD;
-      const half = (Math.PI / cells.length) * 0.8;
-      c.lineWidth = side * 0.075;
-      c.arc(0, 0, r, a - half, a + half);
-      c.stroke();
-    }
-  }
-  c.globalAlpha = 1;
-  // The person.
-  c.fillStyle = '#7aa5ff';
-  c.beginPath();
-  c.moveTo(0, side * 0.36);
-  c.lineTo(-side * 0.06, side * 0.49);
-  c.lineTo(side * 0.06, side * 0.49);
-  c.fill();
-  if (to && Math.abs(to.by) > 6) {
-    const a = Math.PI / 2 + to.by * RAD;
-    c.strokeStyle = 'white';
-    c.lineWidth = side * 0.02;
-    c.beginPath();
-    c.arc(0, 0, side * 0.485, Math.min(a, Math.PI / 2), Math.max(a, Math.PI / 2));
-    c.stroke();
-  }
-  c.restore();
-}
-
 // A small turning model of what is known so far.
 async function createPreview(canvas) {
   const THREE = await import('three');
@@ -216,13 +172,15 @@ async function createPreview(canvas) {
   };
 }
 
-// ui: { text, map, arrow, answers, skip, shape }, elements; fov: picture angle, degrees.
+// ui: { text, map, touch, answers, skip, shape }, elements; fov: picture angle, degrees.
 // compass(): { heading, tilt } now, degrees or null.
 // take({ lying, lined }): takes a picture and keeps it, returns a promise for it.
 // glimpse(): a picture that is not kept. look(photo): finds the object, returns a promise
-// for { mask }; fills photo.hand. drop(photos), restart(): pictures that are of no use.
+// for { mask, stand }, stand: see stand.js; fills photo.hand. learn(photo, first): shows
+// the empty underlay, returns a promise for { spots, fits } or null; unlearn(): forgets it.
+// drop(photos), restart(): pictures that are of no use.
 // hollow(yes): what people said. done(): everything is there.
-export function startGuide({ video, ui, fov, compass, take, glimpse, look, drop, restart, hollow, done }) {
+export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn, unlearn, drop, restart, hollow, done }) {
   const director = createDirector({ now: performance.now() });
   const photos = new Map(); // id: photo
   let lying = 0;
@@ -236,6 +194,8 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, drop,
   let asked = null;
   let preview = null;
   let finished = false;
+  const tuner = createTuner();
+  let touch; // what was last said about moving it
 
   const numbers = calculator((result) => {
     if (over) return;
@@ -265,6 +225,7 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, drop,
         ui.text.textContent = say;
         voice.say(say, urgent);
       }
+      if (wish.underlay === false) unlearn();
       if (wish.show) ui.text.textContent = wish.show;
       if (wish.drop) {
         drop(wish.drop.map((id) => photos.get(id)).filter(Boolean));
@@ -292,12 +253,11 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, drop,
 
   function draw() {
     const view = director.view();
-    drawMap(ui.map, view);
+    drawRose(ui.map, view);
+    signal(view);
     ui.map.dataset.view = JSON.stringify(view);
-    ui.map.setAttribute('aria-label', `${view.taken} Bilder`);
-    const { to } = view;
-    ui.arrow.textContent = !to ? '' : to.tilt > 0 ? '↑' : to.tilt < 0 ? '↓' : Math.abs(to.by) < 8 ? '' : to.by < 0 ? '→' : '←';
-    ui.skip.hidden = !['walk', 'turn', 'look', 'wait'].includes(view.mode);
+    ui.map.setAttribute('aria-label', `${view.taken} Bilder. ${cue(view)}`);
+    ui.skip.hidden = !['walk', 'turn', 'look', 'wait', 'ground', 'learn'].includes(view.mode);
     if (asked === view.question) return;
     asked = view.question;
     ui.answers.hidden = !asked;
@@ -315,6 +275,34 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, drop,
     }));
   }
 
+  // May it be moved? To be seen and to be heard, whenever that changes.
+  function signal({ mode, move, off, reach }) {
+    tuner.tune({ off: finished ? null : off, reach, speaking: voice.speaking });
+    const state = move ?? (mode === 'walk' ? 'still' : '');
+    if (state === touch) return;
+    if (state === 'back') tuner.signal('moved');
+    else if (state === 'still') tuner.signal('still');
+    else if (state && state !== 'turn') tuner.signal('free');
+    touch = state;
+    ui.touch.hidden = !state;
+    ui.touch.dataset.state = state === 'still' ? 'still' : state === 'back' ? 'back' : 'free';
+    ui.touch.textContent = state === 'still' ? 'Nicht bewegen' : TOUCH[state] ?? '';
+  }
+
+  // A picture of the empty underlay.
+  async function ground(number) {
+    beep(880);
+    let found = null;
+    try {
+      found = await learn(glimpse(), number === 1);
+    } catch (error) {
+      console.warn(error);
+    }
+    if (over) return;
+    director.grounded(found);
+    act();
+  }
+
   async function shoot(id) {
     const { mode } = director;
     const mark = { lying, lined };
@@ -324,9 +312,9 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, drop,
       const photo = await take(mark);
       if (over) return;
       photos.set(id, photo);
-      const { mask } = await look(photo);
+      const { mask, stand } = await look(photo);
       if (over || photos.get(id) !== photo) return;
-      const found = survey(photo, mask);
+      const found = { ...survey(photo, mask), stand };
       director.judged(id, found);
       const { width, height, hand, rgba } = photo;
       if (photos.get(id) === photo && !found.missing) {
@@ -348,10 +336,11 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, drop,
     glimpsing = true;
     try {
       const photo = await glimpse();
-      const { mask } = await look(photo);
+      const { mask, stand } = await look(photo);
       if (over) return;
       const found = survey(photo, mask);
-      director.glimpsed({ ...found, cut: found.clipped });
+      // Before it begins it should fit in well; later the same holds as for the pictures.
+      director.glimpsed({ ...found, stand, cut: director.mode === 'look' ? found.clipped : found.cut });
       act();
     } catch (error) {
       console.warn(error);
@@ -370,11 +359,12 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, drop,
     const now = performance.now();
     const seen = glance(video, w, h);
     const wanted = director.sense({ now, ...compass(), sharp: seen.sharp, change: Math.min(255, difference(seen, last)) });
-    if (wanted) {
+    if (wanted?.empty) ground(wanted.empty);
+    else if (wanted) {
       last = seen;
       shot = now;
       shoot(wanted.id);
-    } else if (['look', 'ask'].includes(director.mode) || now - shot > 4000) peek(now);
+    } else if (['look', 'ask'].includes(director.mode) || (['walk', 'turn'].includes(director.mode) && now - shot > QUIET)) peek(now);
     act();
   }
 
@@ -386,6 +376,7 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, drop,
   act();
   watch();
   return {
+    tuner,
     // Enough, people say.
     finish() {
       director.finish();
@@ -395,8 +386,9 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, drop,
       over = true;
       clearTimeout(timer);
       numbers.stop();
+      tuner.stop();
       preview?.then((p) => p.stop()).catch(() => {});
-      ui.answers.hidden = ui.shape.hidden = true;
+      ui.answers.hidden = ui.shape.hidden = ui.touch.hidden = true;
       if (!finished) voice.quiet();
     },
   };

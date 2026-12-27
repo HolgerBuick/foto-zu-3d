@@ -15,6 +15,7 @@ import { marry, search, settle } from './sfm/looks.js';
 import { map } from './sfm/mapper.js';
 import { follow } from './sfm/live.js';
 import { early } from './sfm/early.js';
+import { underlay } from './sfm/underlay.js';
 import { toMesh } from './mesh.js';
 import { NARROW, maybePlate, steep } from './steps.js';
 import { paint } from './texture.js';
@@ -32,6 +33,7 @@ export const work = {
   marry,
   follow,
   early,
+  underlay,
   round: ({ round, options }, tell) => readRound(round, options, tell),
 };
 

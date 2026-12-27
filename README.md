@@ -13,9 +13,21 @@ Finger drehen kann. Alles wird auf dem Handy berechnet, Fotos werden nie hochgel
 
 ## Aufnehmen
 
-**Mit Begleitung aufnehmen** ist der einfachste Weg. Den Gegenstand auf eine bunte Zeitung
-stellen und auf den Knopf tippen; alles Weitere sagt die App, laut und auf dem Bildschirm:
+**Mit Begleitung aufnehmen** ist der einfachste Weg. Eine bunte Zeitung oder ein buntes Tuch
+hinlegen und auf den Knopf tippen; alles Weitere sagt die App, laut und auf dem Bildschirm:
 
+- Zuerst nimmt sie zweimal nur die leere Unterlage auf. So hält sie ein buntes Handtuch
+  später nicht für einen Teil des Gegenstands. Danach stellst du ihn darauf.
+- Über dem Kamerabild liegt groß und durchsichtig die **Windrose**. Unten bist du, in der Mitte
+  steht der Gegenstand. Hell: fehlt noch, gelb: aufgenommen, grün: passt zu den anderen. Pfeile
+  zeigen zum nächsten fehlenden Bild, das Handy höher oder tiefer, näher ran oder weiter weg.
+- Ein **Suchton** hilft wie beim Einstellen eines Radiosenders: Weit weg rauscht es, nah am
+  fehlenden Bild wird der Ton klar und hoch. Zittert er, stimmt der Abstand nicht.
+- Alle Hinweise meinen das nächstgelegene fehlende Bild. Passt es unterwegs an einer anderen
+  Stelle, nimmt sie auch dieses Bild gleich mit.
+- Oben links steht immer, ob du den Gegenstand anfassen darfst: rot **Nicht bewegen**, grün, was
+  du jetzt mit ihm tun sollst. Dazu gibt es kurze Töne. Wird er auf der Unterlage verschoben,
+  merkt sie das, zeigt mit einem Pfeil, wohin er zurück muss, und macht dann weiter.
 - Sie sagt, wohin du gehst und wie hoch du das Handy hältst, löst an der richtigen Stelle
   selbst aus und merkt, wann du einmal herum bist.
 - Sie rechnet schon während der Aufnahme mit. Oben rechts wächst eine kleine Vorschau.
@@ -25,10 +37,12 @@ stellen und auf den Knopf tippen; alles Weitere sagt die App, laut und auf dem B
   und ersetzt die dunklen Bilder.
 - Sie fragt, ob er innen hohl ist. Ist er innen einfarbig, bittet sie um ein Stück Zeitung
   darin: Ohne Muster ist die Tiefe nicht zu sehen. Die Zeitung erscheint nicht im Modell.
-- Hat er genug eigenes Muster, darfst du ihn auf den Kopf stellen, für die Unterseite.
+- Hat er genug eigenes Muster, darfst du ihn auf den Kopf stellen, für die Unterseite, und
+  danach noch in weitere Lagen bringen.
 - Drehst du ihn lieber in der Hand, merkt sie das (oder fragt nach) und stellt sich darauf ein.
 - Kommst du irgendwo nicht hin: **Auslassen**. Genug: **Fertig**. Ist alles da, rechnet sie
-  von selbst zu Ende. **Ton aus** schaltet die Stimme ab.
+  von selbst zu Ende. **Stimme aus** schaltet nur die Stimme ab,
+  **Signal aus** nur die Töne.
 
 Geantwortet wird mit Knöpfen, nicht mit der Stimme: Spracherkennung würde den Ton bei
 den meisten Handys ins Internet schicken.
@@ -97,6 +111,8 @@ zu einer anderen App beendet, macht sie beim nächsten Öffnen dort weiter.
   „Glas“ (durchsichtig) oder „Glänzend“ einstellen. Spiegel und eckiges Glas gelingen schlecht.
 - Steht der Gegenstand auf einer bunten Unterlage, kann ein andersfarbiges Teil wie ein
   Henkel fehlen, wenn die Erkennung es auf vielen Fotos übersieht.
+- Ob der Gegenstand verschoben wurde, merkt die Begleitung nur auf einer gemusterten
+  Unterlage, die vorher leer aufgenommen wurde. Dreht er sich nur auf der Stelle, merkt sie es nicht.
 - Was auf keinem Foto zu sehen ist, wird geraten und bleibt einfarbig.
 - Die Proportionen stimmen, die wirkliche Größe ist unbekannt.
 
@@ -118,6 +134,8 @@ Plain JavaScript without a build step. Serve the folder with any web server, e.g
 | `js/making.js`, `js/steps.js` | The window shown while a model is made: steps, time left, how it ended |
 | `js/live.js`, `js/sfm/live.js` | While pictures are taken: do they fit together, is there enough pattern |
 | `js/guide.js`, `js/director.js`, `js/voice.js` | The talking guide: connects camera, voice and display; what to do next (no display, no camera, testable); speaking |
+| `js/rose.js`, `js/tuner.js` | The compass over the camera picture; the sound that leads to the next picture |
+| `js/underlay.js`, `js/sfm/underlay.js`, `js/stand.js` | What the empty underlay looks like and where it shows in later pictures; where the thing stands on it, and whether it was moved |
 | `js/sfm/early.js` | Calculates along while the guide takes pictures: from where was each taken? The final calculation goes on from there |
 | `js/report.js` | One picture of all photos and what was recognised, to find out what went wrong |
 | `js/reconstruct.js`, `js/worker.js`, `js/crew.js` | The way from photos to model; spreading the work over processor cores |
@@ -143,7 +161,7 @@ When adding a file, also list it in `sw.js` and raise the cache number there.
 
 Test (needs Playwright with Chromium): `node test/e2e.mjs`.
 Choice of pictures (Node only): `node test/pick.mjs`.
-The guide: its decisions with simulated people, `node test/director.mjs` (Node only); the calculation running along, `node test/early.mjs [plain]`; everything from the first tap to the model, `node test/guide.mjs mug|plain|hand [folder]`. The inside of a plain cup, with and without newspaper in it: `node test/lining.mjs none|lined|guess [picture.png]`.
+The guide: its decisions with simulated people, `node test/director.mjs` (Node only); the calculation running along, `node test/early.mjs [plain]`; everything from the first tap to the model, `node test/guide.mjs mug|plain|hand|towel [folder]` (`towel`: the thing is pushed aside and put back). The empty underlay, and noticing that the thing was moved: `node test/underlay.mjs towel|plain|news [folder]`. The inside of a plain cup, with and without newspaper in it: `node test/lining.mjs none|lined|guess [picture.png]`.
 Free photos: `node test/free.mjs [picture.png] [plain | number of motifs] [later]` (fewer motifs are harder; `later`: a few photos added afterwards). What people see meanwhile: `node test/making.mjs`. Automatic pictures and video: `node test/film.mjs camera|quick|file` (`camera picture.png poor`: is there a warning in time?). A sliding plate: `node test/slip.mjs`. Hollows (Node only): `node test/depth.mjs`. Being closed midway: `node test/resume.mjs`, and late in a long calculation, which must not start over: `node test/notes.mjs`. Recognition that fails to load: `node test/blind.mjs`. Round, shiny and clear things (Node only): `node test/round.mjs`. Plain things without a pattern (Node only): `node test/looks.mjs`; thin ones: `node test/thin.mjs`. What the app advises for them, a newspaper: `node test/news.mjs`. A cup turned by hand in large steps: `node test/cup.mjs`. A recognition that gets stuck, and giving up: `node test/stuck.mjs`. Graphics chip: `node test/gpu.mjs`. Bad input (Node only): `node test/robust.mjs`. Loose pieces no photo shows (Node only): `node test/phantom.mjs`. Outlines that show only a part, like the picture on a box (Node only): `node test/parts.mjs`. Photos lost by a slip, a bad file or a tap at the wrong moment, and starting without a network: `node test/keep.mjs`
 
 Which algorithms could help with what is collected in [ALGORITHMEN.md](ALGORITHMEN.md) (German).

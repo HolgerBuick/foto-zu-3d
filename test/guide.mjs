@@ -1,8 +1,10 @@
 // The talking guide from the first tap to the finished model, with a simulated person who
 // does what the display says: walks to where the arrow points, answers the questions, lays
 // newspaper into the cup and turns it upside down.
-// Usage: node test/guide.mjs mug|plain|hand [folder for pictures]; hand: the thing is
-// turned in front of a resting background (the hand itself is not drawn, so the app has to ask)
+// Usage: node test/guide.mjs mug|plain|hand|towel [folder for pictures]; hand: the thing is
+// turned in front of a resting background; towel: the empty towel is shown
+// first, and after a while the thing is pushed aside and put back;
+// hand: (the hand itself is not drawn, so the app has to ask)
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { address, chromium, server } from './serve.mjs';
@@ -17,9 +19,12 @@ try {
   await page.goto(address);
   await page.evaluate(async (way) => {
     const { world } = await import('./test/world.js');
-    const w = world({ plain: way === 'plain', width: 720, height: 960 });
+    const w = world({ plain: way === 'plain', towel: way === 'towel', width: 720, height: 960 });
     const me = { around: 20, height: 12, turn: 0, said: [], asked: [], dropped: 0 };
     window.me = me;
+    // The empty underlay first; with `hand` there is none.
+    w.thing.visible = way === 'hand';
+    let pushed = 0;
     window.speechSynthesis.speak = (s) => s.text.trim() && me.said.push(s.text);
     navigator.mediaDevices.getUserMedia = async () => w.canvas.captureStream(15);
     const near = (want, have, most) => have + Math.max(-most, Math.min(most, want - have));
@@ -36,6 +41,12 @@ try {
         const { low, high } = view.to;
         if (view.stage !== 'ring' || me.height < low || me.height > high) me.height = near((low + Math.min(high, 86)) / 2, me.height, 25 * t);
       } else if (view.mode === 'look') me.height = near(28, me.height, 25 * t);
+      else if (view.mode === 'ground') me.height = near(/tiefer/.test(document.getElementById('hint').textContent) ? 28 : 60, me.height, 25 * t);
+      if (view.mode === 'look' && !w.thing.visible) setTimeout(() => (w.thing.visible = true), 1500);
+      if (way === 'towel' && view.taken === 9 && !pushed) {
+        w.thing.position.x += 0.09;
+        pushed = 1;
+      }
       w.look({ around: me.around, height: me.height });
       // The hand of someone who stands there and shivers a little.
       const alpha = ((me.around + 0.4 * Math.sin(now / 90)) % 360 + 360) % 360;
@@ -44,8 +55,13 @@ try {
       if (question && question !== me.question) {
         me.question = question;
         me.asked.push(question);
-        const yes = way === 'hand' ? /hohl|Drehst/.test(question) : way === 'plain' ? /hohl|einfarbig|heraus/.test(question) : /hohl|einfarbig|heraus|Unterseite|Kopf/.test(question);
-        setTimeout(() => {
+        const yes = way === 'hand' ? /hohl|Drehst/.test(question) : way === 'plain' ? /leer|hohl|einfarbig|heraus/.test(question) : /leer|hohl|einfarbig|heraus|Unterseite|Kopf/.test(question);
+        if (/wurde bewegt/.test(question)) {
+          // Nothing is tapped: that it is back must be noticed.
+          me.way = [];
+          const tell = setInterval(() => me.way.push(JSON.parse(document.getElementById('map').dataset.view).way), 300);
+          setTimeout(() => (clearInterval(tell), (w.thing.position.x -= 0.09)), 4000);
+        } else setTimeout(() => {
           if (/einfarbig/.test(question) && yes) w.lining(true);
           if (/heraus\.$/.test(question)) w.lining(false);
           if (/Kopf/.test(question)) w.flip(true);
@@ -67,10 +83,10 @@ try {
     if (v) console.log(gone(), v[1].mode, v[1].stage, `${v[1].placed}/${v[1].taken}`, v[0].slice(0, 90));
     if (folder && shots < 40) await page.screenshot({ path: `${folder}/${way}-${String(shots++).padStart(2, '0')}.png` }).catch(() => {});
   }, 6000);
-  await page.waitForSelector('#making[open]', { timeout: 280000 });
+  await page.waitForSelector('#making[open]', { timeout: 480000 });
   clearInterval(looks);
   console.log(`all pictures after ${gone()} s`);
-  const recorded = await page.evaluate(() => ({ said: me.said, asked: me.asked, thumbs: document.querySelectorAll('#thumbs img').length, hollow: document.getElementById('hollow').value }));
+  const recorded = await page.evaluate(() => ({ said: me.said, asked: me.asked, way: me.way?.at(-1), thumbs: document.querySelectorAll('#thumbs img').length, hollow: document.getElementById('hollow').value }));
   console.log(recorded);
   if (folder) {
     // To try the calculation again with exactly these pictures.
@@ -92,7 +108,7 @@ try {
     const now = await page.textContent('#phase').catch(() => phase);
     if (now !== phase) console.log(gone(), (phase = now));
   }, 500);
-  await page.waitForSelector('#making:not([data-state=busy])', { timeout: 280000, state: 'attached' });
+  await page.waitForSelector('#making:not([data-state=busy])', { timeout: 480000, state: 'attached' });
   clearInterval(steps);
   const [title, text, report] = await page.evaluate(() => [document.getElementById('makingTitle').textContent, document.getElementById('outcome').textContent, document.getElementById('report').dataset.report]);
   const { cameras, focal, ...rest } = JSON.parse(report ?? '{}');
@@ -102,6 +118,8 @@ try {
     await page.waitForTimeout(1000);
     await page.locator('#viewer').screenshot({ path: `${folder}/${way}-model.png` });
   }
+  if (way === 'towel') assert.ok(recorded.asked.some((q) => /wurde bewegt/.test(q)) && Math.hypot(...recorded.way) > 0.25);
+  else assert.ok(!recorded.asked.some((q) => /wurde bewegt/.test(q)), 'nothing was moved');
   assert.ok(recorded.thumbs >= 30);
   assert.ok(recorded.said.length > 4);
   assert.match(title, /ist fertig/);

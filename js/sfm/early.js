@@ -37,7 +37,7 @@ const median = (list) => [...list].sort((a, b) => a - b)[list.length >> 1];
 // Returns { shots: [{ id, spots, linked, placed, around, height }], joined } and for
 // `shape` also { model }. around, height: from where it was taken, in degrees as seen
 // from the object, anticlockwise from above; joined: whether pictures of the object lying
-// another way fit those from before.
+// another way fit those from before; joins: the same for each way by its number.
 export function early({ restart, add, drop, shape }) {
   if (restart) {
     [shots, links, cameras] = [[], [], new Map()];
@@ -51,7 +51,7 @@ export function early({ restart, add, drop, shape }) {
   }
   if (add) join(add);
   const place = overview();
-  return { shots: tell(place), joined: joined(), cameras: Object.fromEntries(cameras), plain: plain(), ...(shape ? { model: place && model(place) } : {}) };
+  return { shots: tell(place), joined: joined(), joins: joins(), cameras: Object.fromEntries(cameras), plain: plain(), ...(shape ? { model: place && model(place) } : {}) };
 }
 
 const plain = () => shots.length > 0 && median(shots.map((s) => s.own)) < PLAIN;
@@ -171,6 +171,12 @@ function tell(place) {
       height: eye ? Math.atan2(eye[1], Math.hypot(eye[0], eye[2])) * DEG : null,
     };
   });
+}
+
+// For every way it lay: do enough of its pictures have a place among the first ones?
+function joins() {
+  const count = (lying) => shots.filter((s) => s.lying === lying && cameras.has(s.id)).length;
+  return Object.fromEntries([...new Set(shots.map((s) => s.lying))].map((l) => [l, count(0) >= 3 && count(l) >= 3]));
 }
 
 // Do pictures of every way the object lay belong together by now?

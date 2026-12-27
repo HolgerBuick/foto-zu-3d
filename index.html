@@ -48,7 +48,7 @@
       </div>
       <details>
         <summary>So gelingt es</summary>
-        <p><b>Mit Begleitung</b> (am einfachsten): Stelle den Gegenstand auf eine bunte Zeitung, mach den Ton an und tippe auf „Mit Begleitung aufnehmen“. Die App sagt dir Schritt für Schritt, was zu tun ist, und löst selbst aus. Verwackelte Bilder nimmt sie neu auf. Zum Schluss beginnt die Berechnung von allein.</p>
+        <p><b>Mit Begleitung</b> (am einfachsten): Leg eine bunte Zeitung oder ein buntes Tuch hin, noch ohne den Gegenstand, mach den Ton an und tippe auf „Mit Begleitung aufnehmen“. Die App sagt dir Schritt für Schritt, was zu tun ist, auch wann du den Gegenstand bewegen darfst, und löst selbst aus. Verwackelte Bilder nimmt sie neu auf. Zum Schluss beginnt die Berechnung von allein.</p>
         <p><b>Frei aufnehmen</b> (für alles mit Muster, Schrift oder vielen Einzelheiten)</p>
         <ol>
           <li>Halte den Gegenstand groß in den Kreis oder stelle ihn hin. Viel Licht!</li>
@@ -146,10 +146,10 @@
     <video id="video" playsinline muted></video>
     <div id="target"></div>
     <div id="flash"></div>
-    <div id="arrow" aria-hidden="true"></div>
+    <canvas id="map" width="900" height="900" role="img"></canvas>
+    <p id="touch" role="status" hidden></p>
     <canvas id="shape" hidden></canvas>
     <div class="panel">
-      <canvas id="map" width="240" height="240" role="img"></canvas>
       <div id="ring" role="img" aria-label="Fortschritt"><span id="ringText"></span></div>
       <p id="hint" role="status"></p>
       <p id="links" role="status" hidden></p>
@@ -164,7 +164,8 @@
       <button id="shoot" class="primary wide">Foto machen</button>
       <div class="buttons">
         <button id="undo">Letztes löschen</button>
-        <button id="mute">Ton aus</button>
+        <button id="mute">Stimme aus</button>
+        <button id="tone">Signal aus</button>
         <button id="skip">Auslassen</button>
         <button id="done">Fertig</button>
       </div>

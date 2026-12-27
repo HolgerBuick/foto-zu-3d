@@ -42,6 +42,9 @@ export const voice = {
   quiet() {
     speech?.cancel();
   },
+  get speaking() {
+    return Boolean(speech?.speaking);
+  },
   get muted() {
     return muted;
   },

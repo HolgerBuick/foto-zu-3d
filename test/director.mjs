@@ -7,10 +7,10 @@ const mod = (v) => ((v % 360) + 360) % 360;
 
 // person: { answers: { question part: key }, speed: degrees per second, sensor, ... }
 // photo(shot): what is seen on a picture; walk(view, state): moves the phone
-function play({ answers = {}, speed = 25, sensor = true, delay = 1500, lag = 3, photo = () => ({}), place = () => true, plain = false, joined = true, hand = () => false, stop = 600, drift = 0, move = null, skip = false }) {
+function play({ answers = {}, speed = 25, sensor = true, delay = 1500, lag = 3, photo = () => ({}), place = () => true, plain = false, joined = true, hand = () => false, stop = 600, drift = 0, move = null, skip = false, ground = () => ({ spots: 700, fits: true }), stand = () => null }) {
   const d = createDirector({ now: 0 });
   d.greet();
-  const log = { said: [], shots: [], dropped: new Set(), asked: [], events: [], stages: [] };
+  const log = { said: [], shots: [], dropped: new Set(), asked: [], events: [], stages: [], views: [], ways: [], empties: 0 };
   let now = 0;
   let turned = 0; // of the newspaper
   const state = { heading: 200, tilt: 30, hand: 0 };
@@ -18,12 +18,14 @@ function play({ answers = {}, speed = 25, sensor = true, delay = 1500, lag = 3, 
   let seen = [];
   let glimpse = 0;
   let quiet = 0;
+  let mark = 0;
   const heed = () => {
     for (const e of d.heed()) {
       if (e.say) log.said.push(`${(now / 1000).toFixed(1)} ${e.say}`);
       else log.events.push(e);
       if (e.drop) for (const id of e.drop) log.dropped.add(id);
       if (e.drop) seen = seen.filter((s) => !log.dropped.has(s.id));
+      if ('lying' in e) mark = e.lying;
       if (e.restart) (seen = []), (later.length = 0), log.shots.splice(0);
     }
   };
@@ -36,9 +38,15 @@ function play({ answers = {}, speed = 25, sensor = true, delay = 1500, lag = 3, 
       const found = Object.entries(answers).find(([part]) => view.question.text.includes(part));
       const key = found?.[1] ?? view.question.answers.at(-1)[0];
       if (/im Schatten/.test(view.question.text) && key === 'yes') turned = 173; // "half around"
-      d.answer(key);
+      if (key === 'wait') {
+        const s = stand(state, now, log);
+        d.glimpsed({ hand: false, light: 140, stand: s });
+        log.ways.push(d.view().way);
+      } else d.answer(key);
       continue;
     }
+    log.views.push(view);
+    if (view.mode === 'ground') state.tilt += Math.sign((log.empties ? 30 : 60) - state.tilt);
     if (move) move(view, state, now);
     else if (view.to) {
       const step = speed * 0.08;
@@ -48,26 +56,30 @@ function play({ answers = {}, speed = 25, sensor = true, delay = 1500, lag = 3, 
     }
     const change = move && state.change !== undefined ? state.change : 5;
     const shot = d.sense({ now, heading: sensor ? mod(state.heading + (drift * now) / 1000) : null, tilt: state.tilt, sharp: 100 + 10 * Math.sin(now), change });
-    if (shot) {
+    if (shot?.empty) {
+      log.empties = shot.empty;
+      log.shown = now;
+      d.grounded(ground(shot.empty));
+    } else if (shot) {
       state.change = 0;
-      const s = { id: shot.id, heading: state.heading, tilt: state.tilt, turned, at: now, lying: d.view().lying, stage: d.view().stage, angle: mod(state.heading + turned) };
+      const s = { id: shot.id, heading: state.heading, tilt: state.tilt, turned, at: now, lying: d.view().lying, mark, stage: d.view().stage, angle: mod(state.heading + turned) };
       log.shots.push(s);
       later.push({ at: now + delay, s });
     }
-    if (d.mode === 'look' || (now / 80) % 9 === 0) {
+    if (['look', 'ask'].includes(d.mode) || (now / 80) % 9 === 0) {
       if (now - glimpse > 700) {
         glimpse = now;
-        d.glimpsed({ hand: hand(now, state), light: 140 });
+        d.glimpsed({ hand: hand(now, state), light: 140, stand: stand(state, now, log) });
       }
     }
     while (later[0]?.at <= now) {
       const { s } = later.shift();
-      d.judged(s.id, { light: 140, crisp: 100, inner: 0.6, hand: hand(now, state), ...photo(s, log) });
+      d.judged(s.id, { light: 140, crisp: 100, inner: 0.6, hand: hand(now, state), stand: stand(s, now, log), ...photo(s, log) });
       if (!log.dropped.has(s.id)) seen.push(s);
       const all = seen.slice(0, -lag || undefined).concat(later.length ? [] : seen.slice(-lag));
       d.calculated({ plain, joined, shots: [...new Set(all)].map((o) => {
         const fine = place(o);
-        return { id: o.id, lying: o.lying, spots: 300, linked: fine, placed: fine, around: fine ? apart(77 - o.angle + 3 * Math.sin(o.id * 7), 0) : null, height: o.tilt };
+        return { id: o.id, lying: o.mark, spots: 300, linked: fine, placed: fine, around: fine ? apart(77 - o.angle + 3 * Math.sin(o.id * 7), 0) : null, height: o.tilt };
       }) });
     }
     if (skip && now - quiet > 30000 && log.shots.length && now - log.shots.at(-1).at > 30000) (quiet = now), d.skip();
@@ -92,7 +104,8 @@ const show = (name, log) => console.log(`${name}: ${log.kept.length} pictures of
   const log = play({});
   show('obedient', log);
   assert.ok(log.done);
-  assert.deepEqual(log.stages, ['ring', 'high', 'top']);
+  assert.deepEqual([...new Set(log.stages)].sort(), ['high', 'ring', 'top']);
+  assert.equal(log.stages[0], 'ring');
   assert.ok(ring(log).length >= 24 && largestGap(ring(log)) < 27);
   assert.ok(log.seconds < 90 && log.said.length < 16, `talks too much: ${log.said.length}`);
   assert.equal(log.events.filter((e) => e.done).length, 1);
@@ -135,12 +148,15 @@ const show = (name, log) => console.log(`${name}: ${log.kept.length} pictures of
   assert.ok(log.stages.includes('inside') && !heard(log, 'einfarbig'));
 }
 {
-  const log = play({ answers: { Unterseite: 'yes', Kopf: 'yes' } });
+  const log = play({ answers: { Unterseite: 'yes', bewegen: 'yes' } });
   show('underside', log);
   assert.ok(log.stages.includes('under') && log.kept.filter((s) => s.lying === 1).length >= 14);
-  const odd = play({ answers: { Unterseite: 'yes', Kopf: 'yes' }, joined: false });
+  const odd = play({ answers: { Unterseite: 'yes', bewegen: 'yes' }, joined: false });
   assert.equal(odd.kept.filter((s) => s.lying === 1).length, 0);
   assert.ok(heard(odd, 'passt leider nicht'));
+  const twice = play({ answers: { Unterseite: 'yes', bewegen: 'yes', 'anderen Lage': 'yes' } });
+  show('three ways', twice);
+  assert.deepEqual([...new Set(twice.kept.map((s) => s.lying))], [0, 1, 2, 3]);
   assert.ok(!play({ plain: true }).asked.some((t) => t.includes('Unterseite')), 'without pattern this cannot work');
 }
 {
@@ -158,7 +174,7 @@ const show = (name, log) => console.log(`${name}: ${log.kept.length} pictures of
     state.change = 5;
     state.heading += 0.08 * (t < 20 ? -70 : t % 40 < 25 ? -22 : 30);
     if (view.to && t > 60) state.heading += Math.max(-1.5, Math.min(1.5, view.to.by)) - 0.08 * (t % 40 < 25 ? -22 : 30);
-    if (view.to && view.stage !== 'ring') state.tilt += Math.max(-1, Math.min(1, (view.to.low + view.to.high) / 2 - state.tilt));
+    if (view.to && (view.stage !== 'ring' || state.tilt > view.to.high || state.tilt < view.to.low)) state.tilt += Math.max(-1, Math.min(1, (view.to.low + view.to.high) / 2 - state.tilt));
   } });
   show('clumsy', log);
   assert.ok(heard(log, 'langsamer'));
@@ -175,18 +191,67 @@ for (const sensor of [true, false]) {
   const log = play({ sensor, hand: () => true, move: (view, state) => (state.change = (state.change ?? 0) + 0.4) });
   show(`in the hand, sensor ${sensor}`, log);
   assert.ok(log.done && heard(log, 'in der Hand') && log.kept.length >= 34);
-  assert.equal(log.asked.length, 1);
+  assert.equal(log.asked.length, 2); // about the underlay, and whether it is hollow
 }
 {
   // The same, but the hand is not recognised.
   const log = play({ answers: { Drehst: 'yes' }, move: (view, state) => (state.change = (state.change ?? 0) + 0.4) });
   show('hand not seen', log);
-  assert.ok(log.done && log.kept.length >= 34 && log.asked[0].includes('Drehst'));
+  assert.ok(log.done && log.kept.length >= 34 && log.asked[1].includes('Drehst'));
 }
 {
   // Does not go anywhere and leaves out everything.
   const log = play({ move: () => {}, skip: true });
   show('stands still', log);
   assert.ok(log.done && heard(log, 'Auslassen'));
+}
+// How the thing is seen standing at x, y: as sight() in stand.js would say.
+const seenAt = (x, y, { heading }) => {
+  const a = (heading * Math.PI) / 180;
+  const eye = [-5 * Math.cos(a), -5 * Math.sin(a)];
+  const l = Math.hypot(x - eye[0], y - eye[1]);
+  return { eye, to: [(x - eye[0]) / l, (y - eye[1]) / l], near: l - 1, half: 1 };
+};
+{
+  const log = play({ answers: { leer: 'yes' }, stand: (s) => seenAt(0, 0, s) });
+  show('empty underlay first', log);
+  assert.ok(log.done && log.empties === 2 && heard(log, 'Stell jetzt den Gegenstand'));
+  assert.ok(!heard(log, 'Halt,') && log.kept.length >= 37);
+  // Whether it may be moved is always said.
+  assert.ok(log.views.filter((v) => v.mode === 'walk').every((v) => v.move === null));
+  assert.ok(log.views.filter((v) => v.mode === 'look').every((v) => v.move === 'put'));
+  const bland = play({ answers: { leer: 'yes' }, ground: () => ({ spots: 20, fits: true }) });
+  assert.ok(bland.done && bland.asked.some((t) => t.includes('zu wenig Muster')) && bland.events.some((e) => e.underlay === false));
+}
+{
+  // Pushed after a while, and pushed back when told: noticed by itself.
+  let told = 0;
+  const log = play({ answers: { leer: 'yes', 'wurde bewegt': 'wait' }, stand: (s, now, l) => {
+    const t = s.at ?? now;
+    if (l.asked.some((q) => q.includes('wurde bewegt'))) told ||= now;
+    return seenAt(t > 16000 && !(told && now > told + 3000) ? 1.2 : 0, 0, s);
+  } });
+  show('pushed and put back', log);
+  assert.ok(log.done && log.dropped.size >= 1 && !log.events.some((e) => e.lying > 0));
+  assert.ok(log.ways.some((w) => w && Math.abs(Math.hypot(...w) - 0.6) < 0.15), JSON.stringify(log.ways.slice(0, 5)));
+  assert.ok(largestGap(ring(log)) < 27);
+}
+{
+  // Stays where it was pushed to: from then on it counts as lying another way.
+  const log = play({ answers: { leer: 'yes', 'wurde bewegt': 'no' }, stand: (s, now) => seenAt((s.at ?? now) > 16000 ? 1.2 : 0, 0, s) });
+  show('pushed and left', log);
+  assert.ok(log.done && log.asked.filter((q) => q.includes('wurde bewegt')).length === 1);
+  assert.deepEqual([...new Set(log.kept.map((s) => s.mark))], [0, 1]);
+}
+{
+  // Holds the phone high while the ring below is asked for: those pictures are taken, too.
+  const log = play({ move: (view, state, now) => {
+    state.change = 5;
+    if (!view.to) return;
+    state.heading += 1.5;
+    state.tilt = now < 12000 ? 30 : now < 30000 ? 56 : 30;
+  }, skip: true, stop: 60 });
+  show('elsewhere', log);
+  assert.ok(log.shots.filter((s) => s.tilt === 56).length >= 11);
 }
 console.log('ok');

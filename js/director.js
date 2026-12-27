@@ -9,6 +9,11 @@
 // object in their hand instead, pictures are taken as the view changes, and the
 // calculation that runs along (sfm/early.js) tells how far around they have come.
 
+//
+// First the empty underlay is shown, if there is one: then what the thing stands on is
+// never taken for a part of it (sfm/underlay.js), and it shows if the thing was moved.
+import { createStand } from './stand.js';
+
 const RING = 24; // pictures of the main ring
 const TRIES = 3; // so often a cell is asked for again
 const FAST = 38; // degrees per second at which pictures blur
@@ -18,6 +23,11 @@ const IDLE = 7000; // ms without getting on
 const STUCK = 25000; // ms after which it is offered to leave something out
 const LOST = 4; // pictures later a picture still has no place: then it is of no use
 const TURNS = 34; // pictures when the object is turned in the hand
+const BLAND = 150; // spots; an underlay with fewer has too little pattern
+const NOTHING = 30; // glimpses without anything on the underlay before asking about it
+const NEARBY = 10; // degrees another ring must be nearer to be gone for first
+const AHEAD = 5; // pictures waiting to be looked at
+const POSES = 3; // so often it may be laid down another way
 const PATIENCE = 25000; // ms to wait for what the latest pictures show
 
 const mod = (v, n) => ((v % n) + n) % n;
@@ -49,44 +59,78 @@ const TEXT = {
   underTop: 'Und jetzt noch von ganz oben auf die Unterseite schauen.',
 };
 
+// move: how the thing, or something with it, may be moved while this is asked: 'put',
+// 'under' (something under it), 'in', 'out', 'round' (with what it lies on), 'over', 'back'.
 const QUESTIONS = {
+  empty: {
+    text: 'Zuerst nur die Unterlage, noch ohne den Gegenstand. Am besten ein buntes Tuch oder eine Zeitung. Geh so weit weg, dass sie ganz im Bild ist. Ist sie leer?',
+    answers: [['yes', 'Ja, sie ist leer'], ['no', 'Ohne Unterlage']],
+    move: 'out',
+  },
+  bland: {
+    text: 'Diese Unterlage hat zu wenig Muster. Nimm lieber eine Zeitung oder ein buntes Tuch, noch ohne den Gegenstand.',
+    answers: [['yes', 'Liegt da, leer'], ['no', 'Geht nicht, weiter']],
+    move: 'under',
+  },
+  already: {
+    text: 'Ich sehe auf der Unterlage nichts Neues. Stand der Gegenstand schon auf den ersten Bildern? Dann nimm ihn weg, und wir fangen noch einmal an.',
+    answers: [['yes', 'Ist weggenommen'], ['no', 'Er kommt noch']],
+    move: 'out',
+  },
+  moved: {
+    text: 'Halt, der Gegenstand wurde bewegt. Schieb ihn zurück, der Pfeil in der Mitte zeigt wohin.',
+    answers: [['yes', 'Steht wieder dort'], ['no', 'Er bleibt so']],
+    move: 'back',
+  },
+  movedPlain: {
+    text: 'Halt, der Gegenstand wurde bewegt. Schieb ihn zurück, der Pfeil in der Mitte zeigt wohin.',
+    answers: [['yes', 'Steht wieder dort'], ['again', 'Von vorn anfangen']],
+    move: 'back',
+  },
+  more: { text: 'Soll ich ihn noch in einer anderen Lage aufnehmen? Dann werden auch die Kanten genauer.', answers: [['yes', 'Ja, noch eine Lage'], ['no', 'Nein, fertig']] },
   how: { text: 'Drehst du ihn in der Hand, oder gehst du um ihn herum?', answers: [['yes', 'Ich drehe ihn'], ['no', 'Ich gehe herum']] },
   pattern: {
     text: 'Hier ist zu wenig Muster, an dem ich mich orientieren kann. Leg eine bunte Zeitung unter den Gegenstand. Dann fangen wir noch einmal an.',
     answers: [['yes', 'Zeitung liegt darunter'], ['no', 'Geht nicht, weiter']],
+    move: 'under',
   },
   hollow: { text: 'Ist der Gegenstand innen hohl, wie eine Tasse oder Schale?', answers: [['yes', 'Ja, hohl'], ['no', 'Nein']] },
   lining: {
     text: 'Innen ist alles einfarbig, da sehe ich nicht, wie tief es ist. Leg ein Stück Zeitung hinein und drück es an Wand und Boden. Es soll oben nicht herausschauen.',
     answers: [['yes', 'Liegt drin'], ['no', 'Ohne weiter']],
+    move: 'in',
   },
-  unlined: { text: 'Danke, jetzt weiß ich, wie es innen aussieht. Nimm die Zeitung wieder heraus.', answers: [['yes', 'Ist heraus']] },
+  unlined: { text: 'Danke, jetzt weiß ich, wie es innen aussieht. Nimm die Zeitung wieder heraus.', answers: [['yes', 'Ist heraus']], move: 'out' },
   light: {
     text: 'Eine Seite liegt im Schatten. Dreh die Unterlage mitsamt dem Gegenstand halb herum, sodass diese Seite ins Licht kommt. Der Gegenstand darf dabei nicht verrutschen.',
     answers: [['yes', 'Ist gedreht'], ['no', 'So lassen']],
+    move: 'round',
   },
   under: { text: 'Soll auch die Unterseite ins Modell?', answers: [['yes', 'Ja'], ['no', 'Nein, fertig']] },
-  turnover: { text: 'Dann stell den Gegenstand auf den Kopf oder leg ihn auf die Seite. Nimm die Hand weg, und tippe auf Weiter.', answers: [['yes', 'Weiter']] },
+  turnover: { text: 'Jetzt darfst du ihn bewegen: Stell ihn auf den Kopf oder leg ihn auf die Seite. Nimm die Hand weg, und tippe auf Weiter.', answers: [['yes', 'Weiter']], move: 'over' },
+  another: { text: 'Jetzt darfst du ihn bewegen: Leg ihn auf eine andere Seite. Nimm die Hand weg, und tippe auf Weiter.', answers: [['yes', 'Weiter']], move: 'over' },
 };
 
 // Returns the guide's head. Times are in ms.
 //   sense({ now, heading, tilt, sharp, change }): called several times a second; change:
 //     how much the view differs from the last picture. Returns the shot to take now,
-//     { id }, or null.
+//     { id }, or { id: null, empty: 1 or 2 } for a picture of the empty underlay, or null.
+//   grounded(result): what the latter showed, { spots, fits }; null: it did not work
 //   judged(id, { missing, cut, small, hand, light, crisp, inner }): what a picture shows;
-//     crisp: how sharp it is; inner: how much pattern there is in the middle, 0..1
+//     size: share of the picture it takes up, in its longer direction; stand: where it
+//     stands, from sight() in stand.js; crisp: how sharp it is; inner: how much pattern there is in the middle, 0..1
 //   glimpsed(same): what the camera shows between pictures; only then hands and light count
 //   calculated(result): from early()
 //   answer(key), skip(): what people tap
 //   heed(): what has happened since the last call: [{ say, urgent }, { show }, only on
 //     display, { drop: [id] },
-//     { lying }, { lined }, { hollow }, { restart: true }, { done: true }]
+//     { underlay: false }, forget it, { lying }, { lined }, { hollow }, { restart: true }, { done: true }]
 //   view(): what to display
 export function createDirector({ now: start = 0 } = {}) {
   let news = [];
   let shots = new Map(); // id: { id, stage, cell, heading, tilt, turn, at, sharp, light, ok, placed, after }
   let count = 0;
-  let mode = 'look'; // look: is everything ready? walk, turn (in the hand), ask, wait, done
+  let mode = 'look'; // ground: the empty underlay, look: is everything ready? walk, turn (in the hand), ask, wait, done
   let stages = [];
   let stage = null;
   let zero = null; // heading of the first picture of this way of lying
@@ -113,6 +157,17 @@ export function createDirector({ now: start = 0 } = {}) {
   let byHand = null; // 'hand' or 'view': pictures are taken as the view changes
   let waiting = 0; // since when the latest pictures are waited for
   let from = null; // heading when they last got on
+
+  let grounded = false; // the empty underlay is known
+  let empties = 0; // pictures of it
+  let nothing = 0; // glimpses in a row with nothing on it
+  let mark = 0; // changes whenever the thing was moved, with or without being asked to
+  const stand = createStand();
+  let spot = null; // where it stands now, while it is not where it was
+  let back = 0;
+  let until = 0; // the last picture taken before it was put back
+  let reach = { value: 0, at: -1e9 }; // 1: go further away, -1: nearer
+  let switched = start;
 
   const all = () => [...shots.values()];
   const alive = () => all().filter((s) => s.ok !== false);
@@ -158,7 +213,19 @@ export function createDirector({ now: start = 0 } = {}) {
     news.push({ drop: [id] });
   }
 
-  // The open cell to go to, rather onwards than back: { cell, by: degrees of heading }.
+  const outside = (s) => Math.max(0, s.low - current.tilt, current.tilt - s.high);
+  const single = (s) => s.cells.length === 1;
+  // How far it is to the nearest open cell of a ring, in degrees.
+  function distance(s) {
+    const here = relative(current.heading);
+    const by = single(s) ? 0 : Math.min(...open(s).map((i) => Math.abs(apart(s.cells[i].angle, here))));
+    return Math.hypot(by, 1.5 * outside(s));
+  }
+  // The rings pictures may be taken for right now.
+  const pool = () => (stage.name === 'light' || stage.name === 'inside' ? [stage] : stages.filter((s) => s.lying === lying && !s.closed && s.name !== 'light' && s.name !== 'inside'));
+
+  // The open cell to go to: the nearest one, and of two about as near the one onwards.
+  // { cell, by: degrees of heading }
   function target() {
     if (!stage || mode !== 'walk') return null;
     const list = open(stage);
@@ -166,7 +233,7 @@ export function createDirector({ now: start = 0 } = {}) {
     if (zero === null) return { cell: 0, by: 0 };
     const here = relative(current.heading);
     const ways = list.map((cell) => ({ cell, by: apart(stage.cells[cell].angle, here) }));
-    const cost = ({ by }) => Math.abs(by) + (way && Math.sign(by) !== way && Math.abs(by) > stage.step / 2 ? 60 : 0);
+    const cost = ({ by }) => Math.abs(by) + (way && Math.sign(by) !== way && Math.abs(by) > stage.step / 2 ? 12 : 0);
     return ways.sort((a, b) => cost(a) - cost(b))[0];
   }
 
@@ -212,6 +279,7 @@ export function createDirector({ now: start = 0 } = {}) {
     // Pictures that turned out to be of no use since: those first.
     const missing = stages.filter((s) => s.lying === lying && s.name !== 'light' && !s.closed && open(s).length);
     if (missing.length) {
+      if (current?.heading != null && zero !== null) missing.sort((a, b) => distance(a) - distance(b));
       const n = open(missing[0]).length;
       const some = n === 1 ? 'Ein Bild fehlt noch. Folge dem Pfeil.' : `${n} Bilder fehlen noch. Folge dem Pfeil.`;
       return enter(missing[0], n === missing[0].cells.length ? undefined : some);
@@ -224,9 +292,6 @@ export function createDirector({ now: start = 0 } = {}) {
     };
     if (lying === 0) {
       const main = stages.find((s) => s.name === 'ring');
-      if (!has('high')) return add('high', 12, 44, 68);
-      if (!has('top')) return add('top', 1, 70, 90);
-      if (main.low > 24 && !has('low')) return add('low', 12, 0, 18);
       if (!asked.has('light')) {
         if (!ready(false)) return;
         if (dark().length >= 3) return ask('light');
@@ -251,17 +316,23 @@ export function createDirector({ now: start = 0 } = {}) {
       // Lying another way, only the object's own pattern tells how things fit together.
       if (!asked.has('under') && patterned()) return ask('under');
     } else {
-      if (!has('underTop')) return add('underTop', 1, 66, 90);
       if (!ready()) return;
+      if (lying < POSES && fits(mark) && !asked.has(`more${lying}`)) {
+        asked.add(`more${lying}`);
+        return ask('more');
+      }
     }
     finish();
   }
   const inside = () => median(all().filter((s) => s.inner !== undefined && s.tilt > 44).map((s) => s.inner));
 
+  // Do pictures of it lying that way go together with those from before?
+  const fits = (m) => !known || (known.joins ? known.joins[m] : known.joined);
+
   function finish() {
     if (mode === 'done') return;
     mode = 'done';
-    const odd = lying > 0 && known && !known.joined ? all().filter((s) => s.lying > 0 && s.ok !== false).map((s) => s.id) : [];
+    const odd = all().filter((s) => s.lying > 0 && s.ok !== false && !fits(s.mark)).map((s) => s.id);
     if (odd.length) {
       for (const id of odd) shots.get(id).ok = false;
       news.push({ drop: odd });
@@ -271,8 +342,33 @@ export function createDirector({ now: start = 0 } = {}) {
     news.push({ done: true });
   }
 
+  function shifted() {
+    mark++;
+    stand.restart();
+    news.push({ lying: mark });
+  }
+
+  // The empty underlay comes first.
+  function showEmpty() {
+    mode = 'ground';
+    grounded = false;
+    empties = 0;
+    moved = current?.now ?? start;
+    say('Halte das Handy hoch und schräg über die Unterlage, und kurz ruhig.', { urgent: true, again: 0 });
+  }
+  function putThere(text) {
+    mode = 'look';
+    good = nothing = cuts = 0;
+    say(text, { urgent: true, again: 0 });
+  }
+  const PUT = 'Gut. Stell jetzt den Gegenstand mitten auf die Unterlage und nimm die Hand weg. Danach nicht mehr bewegen.';
+  const FREE = 'Stell den Gegenstand frei auf den Tisch, am besten auf eine bunte Zeitung. Dann richte das Handy darauf.';
+
   function restart(text) {
     news.push({ restart: true });
+    mark = 0;
+    news.push({ lying: 0 });
+    stand.restart();
     shots = new Map();
     [stages, stage, zero, shift, turn, known, good, light, byHand] = [[], null, null, 0, 0, null, 0, null, null];
     mode = 'look';
@@ -281,10 +377,10 @@ export function createDirector({ now: start = 0 } = {}) {
 
   // ---------- Taking pictures ----------
 
-  function shoot(now, cell) {
+  function shoot(now, cell, stage = null) {
     const id = ++count;
     const { heading, tilt, sharp } = current;
-    shots.set(id, { id, stage, cell, heading, tilt, turn, lying, sharp, at: now, ok: null, placed: false, after: 0, angle: heading == null ? null : relative(heading) });
+    shots.set(id, { id, stage, cell, heading, tilt, turn, lying, mark, sharp, at: now, ok: null, placed: false, after: 0, angle: heading == null ? null : relative(heading) });
     if (stage && cell !== null) {
       stage.cells[cell].shot = id;
       stage.cells[cell].tries++;
@@ -307,6 +403,11 @@ export function createDirector({ now: start = 0 } = {}) {
   }
 
   function walk({ now, heading, tilt, sharp }) {
+    // Not too far ahead: if the thing was moved, all pictures since are lost.
+    if (grounded && all().filter((s) => s.ok === null && s.lying === lying).length >= AHEAD) {
+      moved = now;
+      return say('Einen Moment, ich schaue mir die letzten Bilder an.', { again: 9000 });
+    }
     const main = stage.name === 'ring';
     // The first picture says where this round begins.
     if (!alive().some((s) => s.lying === lying)) {
@@ -314,6 +415,30 @@ export function createDirector({ now: start = 0 } = {}) {
       // As steep as feels natural; the ring stays about there.
       if (main) [stage.low, stage.high] = [Math.max(0, tilt - 15), Math.min(48, tilt + 15)];
       zero = mod(heading + shift, 360);
+      // All rings from the start: wherever people happen to be, a picture is taken.
+      const more = main ? [['high', 12, 44, 68], ['top', 1, 70, 90], ...(stage.low > 24 ? [['low', 12, 0, 18]] : [])] : [['underTop', 1, 66, 90]];
+      for (const one of more) if (!stages.some((s) => s.name === one[0] && s.lying === lying)) stages.push({ ...ring(...one), lying });
+    }
+    // Somewhere else than asked, but good for another picture that is wanted?
+    const fast = speed();
+    const usual = median(past.map((p) => p.sharp));
+    if (now - lastShot > 350 && sharp >= 0.8 * usual) {
+      const here = relative(heading);
+      for (const s of pool()) {
+        if (s === stage || outside(s) || (fast > FAST && !single(s))) continue;
+        const cell = open(s).find((i) => single(s) || Math.abs(apart(s.cells[i].angle, here)) < 0.36 * s.step);
+        if (cell !== undefined && target()) return shoot(now, cell, s);
+      }
+    }
+    // What is asked for is what is nearest.
+    if (open(stage).length && now - switched > 3000) {
+      const own = distance(stage);
+      const nearer = pool().filter((s) => s !== stage && open(s).length && distance(s) + NEARBY < own).sort((a, b) => distance(a) - distance(b))[0];
+      if (nearer) {
+        switched = now;
+        stage = nearer;
+        half = true;
+      }
     }
     const to = target();
     if (!to) return proceed();
@@ -321,13 +446,11 @@ export function createDirector({ now: start = 0 } = {}) {
       if (now - moved > 2500) say(tilt < stage.low ? 'Das Handy höher halten und mehr nach unten schauen.' : 'Das Handy tiefer halten, mehr von der Seite.', { again: 6000 });
       return remind(now, to);
     }
-    const fast = speed();
-    const usual = median(past.map((p) => p.sharp));
-    const single = stage.cells.length === 1;
-    const near = single || Math.abs(to.by) < 0.36 * stage.step;
+    const alone = single(stage);
+    const near = alone || Math.abs(to.by) < 0.36 * stage.step;
     if (near && now - lastShot > 350) {
-      if (fast > FAST && !single) return say('Etwas langsamer, bitte.', { urgent: true, again: 5000 });
-      if (sharp >= 0.8 * usual) return shoot(now, to.cell);
+      if (fast > FAST && !alone) return say('Etwas langsamer, bitte.', { urgent: true, again: 5000 });
+      if (sharp >= 0.8 * usual) return shoot(now, to.cell, stage);
     }
     if (stage.cells.length > 10 && !half && open(stage).length <= stage.cells.length / 2) {
       half = true;
@@ -368,9 +491,66 @@ export function createDirector({ now: start = 0 } = {}) {
     say(hand ? 'Du drehst ihn in der Hand, das geht auch. Dreh ihn langsam und zeig mir alle Seiten.' : 'Geh jetzt langsam um den Gegenstand herum. Ich mache die Bilder selbst.', { urgent: true, again: 0 });
   }
 
+  // A picture of the empty underlay: one from above, one as the thing will be looked at.
+  function empty({ now, heading, tilt, sharp }) {
+    if (now - moved < 1500 || past.length < 5) return null;
+    const low = empties === 1;
+    if (tilt != null && (low ? tilt < 14 || tilt > 44 : tilt < 45)) {
+      say(low ? 'Jetzt das Handy tiefer, so wie du den Gegenstand gleich ansehen willst.' : 'Halte das Handy höher und mehr nach unten.', { again: 6000 });
+      return null;
+    }
+    const calm = heading == null || past.every((p) => Math.abs(apart(p.heading, heading)) < 3 && Math.abs(p.tilt - tilt) < 3);
+    if (!calm || sharp < 0.8 * median(past.map((p) => p.sharp))) {
+      if (now - moved > IDLE) say('Halte das Handy kurz ruhig.', { again: 6000 });
+      return null;
+    }
+    mode = 'learn';
+    return { id: null, empty: ++empties };
+  }
+
+  // Remembers whether it is too large or too small in the picture; that shows at once.
+  function reached({ missing, cut, size }) {
+    if (missing || (size === undefined && !cut)) return;
+    reach = { value: cut ? 1 : size < 0.3 ? -1 : 0, at: current?.now ?? start };
+  }
+
+  // True if the thing is not where it was.
+  function strayed(id, s) {
+    if (byHand) return false;
+    // Taken before it was noticed, but only looked at now.
+    if (id !== null && stand.back(s) === false && ((mode === 'ask' && question.startsWith('moved')) || id <= until)) {
+      if (mode === 'ask') spot = s;
+      reject(id, 'moved');
+      return true;
+    }
+    if (mode !== 'walk' || (id !== null && id <= until)) return false;
+    const gone = stand.see(id, s);
+    if (!gone) return false;
+    spot = s;
+    back = 0;
+    for (const one of gone) if (one !== null) reject(one, 'moved');
+    ask(patterned() ? 'moved' : 'movedPlain');
+    return true;
+  }
+
   return {
     greet() {
-      say('Stell den Gegenstand frei auf den Tisch, am besten auf eine bunte Zeitung. Dann richte das Handy darauf.', { urgent: true });
+      ask('empty');
+    },
+    grounded(result) {
+      if (mode !== 'learn') return;
+      if (!result) {
+        news.push({ underlay: false });
+        return putThere(FREE);
+      }
+      if (empties === 1 && result.spots < BLAND) return ask('bland');
+      grounded = true;
+      moved = current.now;
+      if (empties === 1 && current.tilt != null) {
+        mode = 'ground';
+        return say('Gut. Jetzt das Handy tiefer, so wie du den Gegenstand gleich ansehen willst.', { urgent: true, again: 0 });
+      }
+      putThere(PUT);
     },
     sense(sense) {
       const { now, heading, change } = sense;
@@ -381,24 +561,33 @@ export function createDirector({ now: start = 0 } = {}) {
       current = sense;
       past = [...past.filter((p) => now - p.now < 700), sense];
       from ??= heading;
+      if (mode === 'ground') return empty(sense);
       if (mode === 'wait') proceed();
       if (mode === 'turn') return follow(sense) ?? null;
       if (mode !== 'walk') return null;
       // The view changes although the phone stays: it is the object that moves.
-      if (lying === 0 && stage.name === 'ring' && seenHand >= 2 && now - moved > 5000 && still() && change > 6) {
+      if (!grounded && lying === 0 && stage.name === 'ring' && seenHand >= 2 && now - moved > 5000 && still() && change > 6) {
         byView(true);
         return null;
       }
       // No hand to be seen, or it was not recognised: better ask.
-      if (lying === 0 && stage.name === 'ring' && !asked.has('how') && now - moved > 9000 && still() && change > 6) {
+      if (!grounded && lying === 0 && stage.name === 'ring' && !asked.has('how') && now - moved > 9000 && still() && change > 6) {
         ask('how');
         return null;
       }
       return walk(sense) ?? null;
     },
-    glimpsed({ missing, cut, small, hand, light: bright }) {
+    glimpsed({ missing, cut, small, hand, light: bright, size, stand: where }) {
       seenHand = hand ? seenHand + 1 : 0;
-      if (mode === 'ask' && question === 'turnover') {
+      reached({ missing, cut, size });
+      if (mode === 'ask' && question.startsWith('moved')) {
+        if (where) spot = where;
+        back = !hand && stand.back(where) ? back + 1 : 0;
+        if (back >= 2) this.answer('yes');
+        return;
+      }
+      if (mode === 'walk' && !hand && !missing) strayed(null, where);
+      if (mode === 'ask' && ['turnover', 'another'].includes(question)) {
         // The hand came and went: it is done.
         if (hand) good = -1;
         else if (good === -1 && !missing) this.answer('yes');
@@ -406,12 +595,15 @@ export function createDirector({ now: start = 0 } = {}) {
       }
       if (mode !== 'look') return;
       // Is it held in the hand? Or has it just been put there?
-      const held = seenHand >= 3;
+      const held = seenHand >= 3 && !grounded;
+      nothing = missing && grounded ? nothing + 1 : 0;
+      if (nothing >= NOTHING) return ask('already');
       good = missing || cut || small || bright < DARK / 2 || (hand && !held) ? 0 : good + 1;
-      if (missing) say('Ich sehe noch keinen Gegenstand. Halte ihn in die Mitte.', { again: 9000 });
+      if (good && spoken.text.startsWith('Ich sehe noch keinen')) say('Gut, ich sehe ihn. Halte das Handy so.', { again: 0 });
+      if (missing) say('Ich sehe noch keinen Gegenstand. Er gehört in die Mitte.', { again: 12000 });
       else if (cut) {
         // Perhaps it is not the object that is too large.
-        if (++cuts % 9 === 8) say('Passt er schon ganz ins Bild? Dann halte ich die Unterlage für einen Teil von ihm. Nimm eine andere, oder tippe auf Auslassen.', { urgent: true });
+        if (++cuts % 9 === 8 && !grounded) say('Passt er schon ganz ins Bild? Dann halte ich die Unterlage für einen Teil von ihm. Nimm eine andere, oder tippe auf Auslassen.', { urgent: true });
         else if (cuts % 9 < 6) say('Geh etwas weiter weg, er passt nicht ganz ins Bild.', { again: 9000 });
       }
       else if (small) say('Geh näher heran.', { again: 7000 });
@@ -424,10 +616,11 @@ export function createDirector({ now: start = 0 } = {}) {
       stages.push(next);
       enter(next);
     },
-    judged(id, { missing, cut, small, hand, light: bright, crisp, inner }) {
+    judged(id, { missing, cut, small, hand, light: bright, crisp, inner, size, stand: where }) {
       const shot = shots.get(id);
       if (!shot || shot.ok === false) return;
       Object.assign(shot, { light: bright, inner });
+      reached({ missing, cut, size });
       if (hand) seenHand++;
       else seenHand = 0;
       const usual = all().filter((s) => s.ok && s.crisp).slice(-8).map((s) => s.crisp);
@@ -438,7 +631,7 @@ export function createDirector({ now: start = 0 } = {}) {
         reject(id, why);
         if (mode === 'done' || mode === 'ask') return;
         // Hands all the time, and the phone stays: people turn the object instead.
-        if (why === 'hand' && shot.stage?.name === 'ring' && seenHand >= 2 && still()) return byView(true);
+        if (why === 'hand' && !grounded && shot.stage?.name === 'ring' && seenHand >= 2 && still()) return byView(true);
         const text = {
           missing: 'Der Gegenstand war nicht im Bild. Halte ihn in die Mitte.',
           blurred: 'Das war verwackelt. Bitte langsamer.',
@@ -449,6 +642,7 @@ export function createDirector({ now: start = 0 } = {}) {
         return;
       }
       shot.ok = true;
+      if (shot.mark === mark && !hand && strayed(id, where)) return;
       if (small) say('Geh ruhig etwas näher heran.', { again: 20000 });
       if (bright < DARK) say('Es ist recht dunkel. Mehr Licht würde helfen.', { again: 60000 });
       // Taken again because of the light: keep the better one.
@@ -486,8 +680,28 @@ export function createDirector({ now: start = 0 } = {}) {
       const yes = key === 'yes';
       question = null;
       mode = 'wait';
+      if (name === 'empty' || name === 'bland' || name === 'already') {
+        if (yes) return showEmpty();
+        if (name !== 'already') news.push({ underlay: (grounded = false) });
+        return putThere(name === 'already' ? PUT : FREE);
+      }
+      if (name.startsWith('moved')) {
+        if (key === 'again') return restart(PUT);
+        until = count;
+        if (!yes) {
+          // Nobody can tell which place the pictures not yet looked at show.
+          for (const s of all()) if (s.ok === null) reject(s.id, 'moved');
+          shifted();
+        }
+        spot = null;
+        return enter(stage, `${yes ? 'Danke.' : 'Gut, er bleibt so.'} Jetzt bitte nicht mehr bewegen. Es geht weiter.`);
+      }
+      if (name === 'more') return yes ? ask('another') : finish();
       if (name === 'how') return yes ? byView(true) : enter(stage);
-      if (name === 'pattern' && yes) return restart('Gut. Richte das Handy wieder auf den Gegenstand.');
+      if (name === 'pattern' && yes) {
+        restart('Gut.');
+        return ask('empty');
+      }
       if (name === 'pattern') return byHand ? byView(byHand === 'hand') : enter(stage);
       if (name === 'hollow') {
         hollow = yes;
@@ -503,12 +717,12 @@ export function createDirector({ now: start = 0 } = {}) {
         good = 0;
         return ask('turnover');
       }
-      if (name === 'turnover') {
+      if (name === 'turnover' || name === 'another') {
         lying++;
+        shifted();
         zero = null;
         shift = 0;
         turn++;
-        news.push({ lying });
         const next = { ...ring('under', 14, 8, 52), lying };
         stages.push(next);
         return enter(next);
@@ -517,6 +731,7 @@ export function createDirector({ now: start = 0 } = {}) {
     },
     // Leaves out what is being asked for.
     skip() {
+      if (mode === 'ground' || mode === 'learn') return putThere(grounded ? PUT : FREE);
       if (mode === 'look') {
         good = 2;
         return this.glimpsed({ light: 255, hand: seenHand > 0 });
@@ -539,11 +754,20 @@ export function createDirector({ now: start = 0 } = {}) {
     },
     view() {
       const to = target();
+      const move = mode === 'ask' ? QUESTIONS[question].move ?? null : mode === 'look' ? 'put' : mode === 'turn' && byHand === 'hand' ? 'turn' : null;
       const rings = stages.filter((s) => s.lying === lying && s.name !== 'light');
       const list = alive();
       return {
         mode,
         question: mode === 'ask' ? QUESTIONS[question] : null,
+        // How the thing may be moved now, null: it must not be; and where it belongs, seen
+        // from here: [to the right, away], in its own widths.
+        move,
+        way: move === 'back' ? stand.way(spot) : null,
+        // 1: too close, go further away, -1: too far.
+        reach: (current?.now ?? start) - reach.at < 6000 && ['look', 'walk', 'turn'].includes(mode) ? reach.value : 0,
+        // Degrees to the place where the next picture is taken.
+        off: to && Math.hypot(single(stage) ? 0 : to.by, 1.5 * outside(stage)),
         stage: stage?.name ?? null,
         lying,
         taken: list.length,

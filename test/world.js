@@ -43,9 +43,36 @@ function newsprint() {
   return map;
 }
 
-// plain: a mug without any pattern. Returns { canvas, thing, look({ around, height,
+// A towel with bright flowers.
+function cloth() {
+  let seed = 11;
+  const dice = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const canvas = Object.assign(document.createElement('canvas'), { width: 1500, height: 1200 });
+  const c = canvas.getContext('2d');
+  c.fillStyle = '#1f6f8b';
+  c.fillRect(0, 0, 1500, 1200);
+  for (let k = 0; k < 260; k++) {
+    const [x, y, r, hue] = [dice() * 1500, dice() * 1200, 14 + dice() * 38, dice() * 360];
+    for (let l = 0; l < 6; l++) {
+      c.fillStyle = `hsl(${hue + dice() * 25} 80% ${45 + dice() * 25}%)`;
+      c.beginPath();
+      c.ellipse(x + r * Math.cos(l * 1.05), y + r * Math.sin(l * 1.05), r * 0.6, r * 0.35, l * 1.05, 0, 7);
+      c.fill();
+    }
+    c.fillStyle = '#ffe066';
+    c.beginPath();
+    c.arc(x, y, r * 0.4, 0, 7);
+    c.fill();
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return map;
+}
+
+// towel: it stands on a colourful towel instead of a newspaper. plain: a mug without any pattern. Returns { canvas, thing, look({ around, height,
 // far, off }), only(take), lining(on), light(share), flip(on) }; degrees.
-export function world({ plain = false, width = 960, height: tall = 1280 } = {}) {
+export function world({ plain = false, towel = false, width = 960, height: tall = 1280 } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(width, tall, false);
   const scene = new THREE.Scene();
@@ -57,7 +84,7 @@ export function world({ plain = false, width = 960, height: tall = 1280 } = {}) 
   const thing = mug(260, { plain, bands: !plain });
   thing.position.y = 0.111;
   scene.add(thing);
-  const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.6), new THREE.MeshLambertMaterial({ map: newsprint() }));
+  const paper = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.6), new THREE.MeshLambertMaterial({ map: towel ? cloth() : newsprint() }));
   paper.rotation.x = -Math.PI / 2;
   scene.add(paper);
   const table = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshLambertMaterial({ color: 0x8a6f52 }));

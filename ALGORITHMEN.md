@@ -127,6 +127,13 @@ bekannten Kameras angehängt. `director.js` entscheidet daraus, was als Nächste
 - Liegt der Gegenstand anders herum, zählen nur noch Stellen auf ihm selbst. Ohne eigenes
   Muster wird die Unterseite gar nicht erst angeboten.
 - Die gefundenen Kameras sind der Anfang der endgültigen Rechnung.
+- `sfm/underlay.js` kennt die leere Unterlage. In jedem Bild findet es ihre SIFT-Stellen wieder,
+  daraus die Lage der Ebene (Homographie mit RANSAC), und vergleicht in kleinen Fenstern
+  (normierte Korrelation). Was noch so aussieht wie leer, ist nicht der Gegenstand.
+- `stand.js` rechnet aus Umriss und Ebene, wo er steht. Verglichen wird mit Bildern aus fast
+  derselben Richtung: Ein Henkel verschiebt nur einen Rand, ein Verrücken beide. Erst zwei Bilder
+  hintereinander lösen die Meldung aus. Im Versuch blieb der Wert in Ruhe unter 0,6 und lag nach
+  dem Verschieben um eine halbe Tassenbreite fast immer über 1 (Grenze).
 
 ## 5. Messen, bevor man ändert
 
