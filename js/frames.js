@@ -4,7 +4,7 @@ import { shrink } from './photos.js';
 const SIDE = 160;
 
 // A small grey copy with a measure of how sharp it is.
-function glance(image, w, h) {
+export function glance(image, w, h) {
   const { canvas, context } = shrink(image, w, h, SIDE);
   const { width, height } = canvas;
   const { data } = context.getImageData(0, 0, width, height);
@@ -21,7 +21,8 @@ function glance(image, w, h) {
   return { grey, sharp, width, height };
 }
 
-const difference = (a, b) => (a && b ? a.grey.reduce((s, v, i) => s + Math.abs(v - b.grey[i]), 0) / a.grey.length : Infinity);
+// How much two of them differ, 0..255.
+export const difference = (a, b) => (a && b ? a.grey.reduce((s, v, i) => s + Math.abs(v - b.grey[i]), 0) / a.grey.length : Infinity);
 const CHANGE = 3.5; // of 255, on average
 
 // Watches a running video and calls onPicture(large) about every `pause` ms with

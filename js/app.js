@@ -13,6 +13,8 @@ import { pick } from './pick.js';
 import { zip } from './zip.js';
 import { overview } from './report.js';
 import { watchLinks } from './live.js';
+import { startGuide } from './guide.js';
+import { voice } from './voice.js';
 import { waysFor, steep } from './steps.js';
 import { changeModel,
   saveModel, listModels, deleteModel, savePhoto, readPhoto, listPhotoIds, deletePhoto, saveWork, readWork, } from './store.js';
@@ -26,6 +28,8 @@ const $ = (id) => document.getElementById(id);
 //   tilt: degrees the camera looked down, or null if unknown,
 //   point: where in the picture the object is, 0..1,
 //   planned: number of photos wanted, when taken with the camera
+// With the guide photos also have: lying, number of the way the object lay; lined, whether
+// something was put into it for its inside; early, the camera as calculated meanwhile.
 let rounds = [];
 let round = null; // the one being photographed or inspected
 let selected = 0; // photo within `round`
@@ -59,6 +63,7 @@ function save() {
       settings: Object.fromEntries(SETTINGS.map((id) => [id, $(id).type === 'checkbox' ? $(id).checked : $(id).value])),
       rounds: rounds.map(({ photos, background, tilt, point, planned, example, kind }) => ({
         photos: photos.map((p) => (p.id ??= newId())), background: background && (background.id ??= newId()), tilt, point, planned, example, kind,
+        marks: photos.map(({ lying, lined, early }) => ({ lying, lined, early })),
       })),
     };
     for (const photo of all) {
@@ -107,9 +112,9 @@ async function restore() {
     if (work?.rounds.length) $('status').textContent = 'Deine Fotos werden wiederhergestellt …';
     for (const r of work?.rounds ?? []) {
       const photos = [];
-      for (const id of r.photos) {
+      for (const [k, id] of r.photos.entries()) {
         const photo = await readBack(id);
-        if (photo) photos.push(photo);
+        if (photo) photos.push(Object.assign(photo, r.marks?.[k]));
         else unreadable++;
       }
       if (photos.length || !found.length) found.push({ ...r, photos, background: await readBack(r.background) });
@@ -185,7 +190,13 @@ function study(photo, r) {
 }
 
 onLoading((now, all) => {
-  if (attempt) making.hint(all ? `Erkennung wird geladen, ${now.toFixed(0)} von ${all.toFixed(0)} MB` : '');
+  const text = all ? `Erkennung wird geladen, ${now.toFixed(0)} von ${all.toFixed(0)} MB` : '';
+  if (attempt) making.hint(text);
+  if (guide) {
+    $('links').hidden = !text;
+    $('links').dataset.state = 'good';
+    $('links').textContent = text;
+  }
 });
 
 let failures = 0; // in a row; most often memory was short for a moment, or the connection
@@ -742,7 +753,8 @@ async function check(photo, r, automatic) {
 }
 
 // again: add to the photos of the last round instead of starting a new one
-async function photograph(index, kind, again = false) {
+// guided: the app says what to do and decides everything itself, see guide.js
+async function photograph(index, kind, again = false, guided = false) {
   if (!index && !again && !mayReplace()) return;
   const free = kind === 'free';
   const zoom = $('zoom').value;
@@ -783,10 +795,17 @@ async function photograph(index, kind, again = false) {
     }
     replaced = again ? null : { rounds: kept, zoom };
     setRunning(false);
-    hint();
     $('links').hidden = true;
-    if (free) links = watchLinks(showLinks);
+    $('capture').classList.toggle('guided', guided);
+    if (!guided) hint();
+    if (free && !guided) links = watchLinks(showLinks);
     $('capture').showModal();
+    if (guided) {
+      round.planned = null;
+      guide = accompany(round);
+      stayAwake();
+      return;
+    }
     watcher = free
       ? watchForPictures($('video'), (picture, seen) => (burst ? collect(picture, seen) : shoot(true, picture)), () => running && hint('Zu schnell, die Bilder verwischen. Bitte langsamer.'), timing)
       : watchForStillness($('video'), () => shoot(true));
@@ -799,11 +818,80 @@ async function photograph(index, kind, again = false) {
     for (const id of STARTERS) $(id).disabled = false;
   }
 }
-const STARTERS = ['cameraFree', 'camera', 'second2', 'resume2'];
+const STARTERS = ['cameraGuide', 'cameraFree', 'camera', 'second2', 'resume2'];
+$('cameraGuide').onclick = () => {
+  voice.wake(); // later it would not be allowed any more
+  photograph(0, 'free', false, true);
+};
 $('cameraFree').onclick = () => photograph(0, 'free');
 $('camera').onclick = () => photograph(0, 'plate');
 $('second2').onclick = () => photograph(1, rounds[0].kind === 'plate' ? 'plate' : 'free');
 $('resume2').onclick = () => photograph(0, rounds.at(-1).kind, true);
+
+// ---------- With the guide ----------
+
+let guide = null;
+let build1 = false; // everything is there: calculate as soon as the camera is closed
+
+function accompany(r) {
+  $('mute').textContent = voice.muted ? 'Ton an' : 'Ton aus';
+  $('mute').hidden = !voice.possible;
+  const snap = () => shrink($('video'), $('video').videoWidth, $('video').videoHeight);
+  return startGuide({
+    video: $('video'),
+    ui: { text: $('hint'), map: $('map'), arrow: $('arrow'), answers: $('answers'), skip: $('skip'), shape: $('shape') },
+    fov: Number($('zoom').value),
+    compass: () => ({ heading, tilt }),
+    async take(marks) {
+      const large = snap(); // now, not when the others are done
+      r.tilt ??= tilt;
+      $('flash').classList.remove('on');
+      void $('flash').offsetWidth;
+      $('flash').classList.add('on');
+      const own = developing.then(async () => {
+        const photo = Object.assign(await develop(large), marks);
+        r.photos.push(photo);
+        if (r.photos.length === 1) navigator.storage?.persist?.();
+        save();
+        return photo;
+      });
+      developing = own.catch(() => {});
+      return own;
+    },
+    glimpse: () => {
+      const { canvas, context } = shrink($('video'), $('video').videoWidth, $('video').videoHeight, 640);
+      const { width, height } = canvas;
+      return { width, height, rgba: context.getImageData(0, 0, width, height).data };
+    },
+    async look(photo) {
+      await study(photo, r);
+      if (smart(r) && !photo.sure) throw new Error('not recognised');
+      return { mask: mask(photo, r) };
+    },
+    drop(photos) {
+      r.photos = r.photos.filter((p) => !photos.includes(p));
+      save();
+    },
+    restart() {
+      r.photos = [];
+      save();
+    },
+    hollow(yes) {
+      if (!yes) $('hollow').value = '0';
+      else if ($('hollow').value === '0') $('hollow').value = '0.045';
+      save();
+    },
+    done() {
+      build1 = true;
+      $('capture').close();
+    },
+  });
+}
+
+$('mute').onclick = () => {
+  voice.muted = !voice.muted;
+  $('mute').textContent = voice.muted ? 'Ton an' : 'Ton aus';
+};
 
 let links = null; // checks whether the pictures fit together
 
@@ -820,6 +908,8 @@ function stopCamera() {
   watcher = null;
   links?.stop();
   links = null;
+  guide?.stop();
+  guide = null;
   stream?.getTracks().forEach((t) => t.stop());
   stream = null;
   maySleep();
@@ -849,7 +939,11 @@ $('count').onchange = () => {
   save();
   hint();
 };
-$('done').onclick = () => $('capture').close();
+$('done').onclick = () => {
+  // Enough for a model: the guide says goodbye and it begins.
+  if (guide && round.photos.length >= 12) guide.finish();
+  else $('capture').close();
+};
 $('capture').onclose = async () => {
   setRunning(false);
   stopCamera();
@@ -864,6 +958,9 @@ $('capture').onclose = async () => {
   } else if (!photos.length) rounds = rounds.filter((r) => r !== round);
   replaced = null;
   refresh();
+  const go = build1 && round && usable(round);
+  build1 = false;
+  if (go) return build(1);
   if (round?.kind === 'plate' && photos.length >= 8 && photos.length < wanted) {
     $('status').textContent += ` Geplant waren ${wanted}: Ist der Teller nicht ganz herum, wird die Form falsch.`;
   }
@@ -958,7 +1055,7 @@ async function build(count, resumed = false) {
   if (attempt) return;
   attempt = count;
   if (count > 1) oneByOne();
-  const locked = ['build', 'clear', 'cameraFree', 'camera', 'files', 'second2', 'files2', 'resume2', 'demo'];
+  const locked = ['build', 'clear', 'cameraGuide', 'cameraFree', 'camera', 'files', 'second2', 'files2', 'resume2', 'demo'];
   for (const id of locked) $(id).disabled = true;
   const chosen = rounds.filter((r) => usable(r) || adds(r));
   const ending = ['shape', ...($('deepen').checked ? ['depth'] : []), 'surface', 'save'];
@@ -988,7 +1085,7 @@ async function build(count, resumed = false) {
     await unless(save());
     // What was noted holds as long as photos and settings stay the same.
     await unless(noteFor(JSON.stringify([
-      chosen.map((r) => [r.kind, r.tilt, r.point, r.photos.map((p) => p.id), r.background?.id]),
+      chosen.map((r) => [r.kind, r.tilt, r.point, r.photos.map((p) => (p.early ? [p.id, 'early'] : p.id)), r.background?.id]),
       $('method').value,
       SETTINGS.map((id) => ($(id).type === 'checkbox' ? $(id).checked : $(id).value)),
     ])));
@@ -1015,13 +1112,13 @@ async function build(count, resumed = false) {
         if (!box && r.kind !== 'plate') continue; // probably a photo of something else
         if (!box) throw new Error(`Auf Foto ${number} wurde kein Gegenstand gefunden.`);
         if (box.clipped) clipped++;
-        const { width, height, hand, focal } = photo;
+        const { width, height, hand, focal, lying, lined, early } = photo;
         const plain = r.kind === 'plate';
         const maybe = plain || !smart(r) ? null : besides(photo.rgba, m, hand, width, height);
         // Leave room for parts that turn out later to belong to the object.
         const margin = plain ? 4 : Math.round(0.25 * Math.max(box.x1 - box.x0, box.y1 - box.y0));
         const most = plain && count === 1 ? Infinity : sharpness * Math.min(1.6e6, 5e7 / r.photos.length);
-        views.push({ number, width, height, mask: m, hand, maybe, focal, rgba: photo.rgba.slice(), tex: await unless(cutOut(photo, box, margin, most)) });
+        views.push({ number, width, height, mask: m, hand, maybe, focal, lying, lined, early, rgba: photo.rgba.slice(), tex: await unless(cutOut(photo, box, margin, most)) });
       }
       input.push({
         photos: views,

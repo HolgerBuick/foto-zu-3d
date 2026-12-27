@@ -173,6 +173,9 @@ function doubtOf(views, trusted, ball) {
 // Returns what changed:
 // [{ number, mask, box, clear, sdf, tex, maybe, astray }].
 export async function refocus({ views, ball, spots = [] }, again, tell) {
+  // Without an answer (the recognition got stuck, say) the outline stays as it was.
+  const look = (...where) => again.look(...where).catch(() => (failures++, []));
+  let failures = 0;
   const changed = new Set();
   const asked = new Map(); // view: how many others were trusted when it was looked at
   let trusted = views.filter((v) => v.trusted);
@@ -191,7 +194,7 @@ export async function refocus({ views, ball, spots = [] }, again, tell) {
   if (views.every((v) => fits(v) >= GOOD)) return [];
   const most = 2 * views.length;
   const end = performance.now() + PATIENCE;
-  for (let k = 0; k < most && performance.now() < end; k++) {
+  for (let k = 0; k < most && !failures && performance.now() < end; k++) {
     // Those first that would be left out otherwise: time is short. From the photos that
     // are certain to those next to them: the shape is only known well as seen from there.
     const away = (v) => Math.min(...trusted.map((o) => (o === v ? Infinity : between(o.eye, v.eye))));
@@ -217,7 +220,7 @@ export async function refocus({ views, ball, spots = [] }, again, tell) {
       better = true;
       Object.assign(next, { mask: known, box, clear, sdf, open: box.clipped, maybe: null });
     };
-    const masks = await again.look(next.number, points);
+    const masks = await look(next.number, points);
     masks.forEach(attempt);
     // Often each look finds one part only, like the picture on a box: put them together,
     // and look once more where something is still missing.
@@ -231,7 +234,7 @@ export async function refocus({ views, ball, spots = [] }, again, tell) {
         const [x, y] = apply(next.P, X[0], X[1], X[2], [0, 0, 0]);
         return x > 0 && y > 0 && x < next.width && y < next.height && sample(next.sdf, next.width, next.height, x, y) < -3;
       }), null);
-      if (gaps.length) join(await again.look(next.number, gaps));
+      if (gaps.length) join(await look(next.number, gaps));
     }
     if (!better) continue;
     changed.add(next);

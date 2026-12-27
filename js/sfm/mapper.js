@@ -540,6 +540,46 @@ function surprise(photos, { poses }) {
   return k >= 0 && Math.abs(Math.log(poses[k].focal / photos[k].focal)) > 0.06;
 }
 
+// Goes on from cameras known already. known: [{ R, t, focal } or null] per photo;
+// polish: correct everything thoroughly, which takes longer. Returns the same as map(),
+// or null if that leads nowhere.
+export function carryOn({ photos, matches, limit, known, polish = true }, tell = () => {}) {
+  const own = photos.map((p, k) => ({ ...p, focal: known[k]?.focal ?? p.focal }));
+  if (known.filter(Boolean).length < 2) return null;
+  // Photos of one camera share one focal length: the usual one of those known.
+  const groups = new Map();
+  own.forEach(({ group }, k) => known[k] && groups.set(group, [...(groups.get(group) ?? []), known[k].focal]));
+  for (const p of own) {
+    const list = groups.get(p.group);
+    if (list) p.focal = list.sort((a, b) => a - b)[list.length >> 1];
+  }
+  const mapper = new Mapper(own, tracks(own, matches), limit);
+  deadline = performance.now() + PATIENCE;
+  mapper.poses = known.map((p) => p && { R: p.R, t: p.t });
+  // Loosely at first: the cameras may come from smaller pictures.
+  if (polish) {
+    mapper.limit = 3 * limit;
+    mapper.extend();
+    mapper.settle(12);
+    mapper.limit = limit;
+    mapper.points = mapper.points.map(() => null);
+    mapper.used = mapper.used.map(() => []);
+  }
+  mapper.extend();
+  mapper.settle(polish ? 12 : 4);
+  mapper.extend();
+  if (polish) mapper.grow(tell, false);
+  else {
+    const tried = new Map();
+    for (let o; (o = mapper.next(tried).find((c) => mapper.place(c) || (tried.set(c.k, c.known.length), false))); ) {
+      mapper.extend();
+      mapper.settle(5);
+      mapper.extend();
+    }
+  }
+  return mapper.placed.length >= 2 ? mapper.result() : null;
+}
+
 // photos: [{ x, y, cx, cy, focal, group, loose }] (pixels); matches from match.js.
 // zoom: factor for the assumed focal lengths; quick: only a first impression. Returns { poses: [{ R, t, focal } or null], points: [{ X, seen }], placed, error,
 // agreement } or null.

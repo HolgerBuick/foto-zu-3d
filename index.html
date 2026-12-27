@@ -36,7 +36,9 @@
 
     <section>
       <h2>Neues Modell</h2>
-      <button id="cameraFree" class="primary wide">Frei aufnehmen</button>
+      <button id="cameraGuide" class="primary wide">Mit Begleitung aufnehmen</button>
+      <p class="quiet">Die App spricht mit dir: Sie sagt, wohin du gehst, macht die Bilder selbst, rechnet schon mit und merkt, was noch fehlt.</p>
+      <button id="cameraFree" class="wide">Frei aufnehmen</button>
       <p class="quiet">In der Hand drehen oder darum herumgehen. Die Bilder macht die App von selbst.</p>
       <button id="camera" class="wide">Auf einem Teller aufnehmen</button>
       <p class="quiet">Für einfarbige Dinge ohne Muster. Das Handy steht fest.</p>
@@ -46,6 +48,7 @@
       </div>
       <details>
         <summary>So gelingt es</summary>
+        <p><b>Mit Begleitung</b> (am einfachsten): Stelle den Gegenstand auf eine bunte Zeitung, mach den Ton an und tippe auf „Mit Begleitung aufnehmen“. Die App sagt dir Schritt für Schritt, was zu tun ist, und löst selbst aus. Verwackelte Bilder nimmt sie neu auf. Zum Schluss beginnt die Berechnung von allein.</p>
         <p><b>Frei aufnehmen</b> (für alles mit Muster, Schrift oder vielen Einzelheiten)</p>
         <ol>
           <li>Halte den Gegenstand groß in den Kreis oder stelle ihn hin. Viel Licht!</li>
@@ -143,10 +146,14 @@
     <video id="video" playsinline muted></video>
     <div id="target"></div>
     <div id="flash"></div>
+    <div id="arrow" aria-hidden="true"></div>
+    <canvas id="shape" hidden></canvas>
     <div class="panel">
+      <canvas id="map" width="240" height="240" role="img"></canvas>
       <div id="ring" role="img" aria-label="Fortschritt"><span id="ringText"></span></div>
       <p id="hint" role="status"></p>
       <p id="links" role="status" hidden></p>
+      <div id="answers" class="buttons" hidden></div>
       <div class="field two">
         <label class="check"><input id="auto" type="checkbox" checked> Automatisch auslösen</label>
         <label>Fotos <select id="count"><option>16</option><option selected>24</option><option>36</option><option>50</option></select></label>
@@ -157,6 +164,8 @@
       <button id="shoot" class="primary wide">Foto machen</button>
       <div class="buttons">
         <button id="undo">Letztes löschen</button>
+        <button id="mute">Ton aus</button>
+        <button id="skip">Auslassen</button>
         <button id="done">Fertig</button>
       </div>
     </div>

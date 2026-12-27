@@ -14,6 +14,7 @@ import { compare } from './sfm/match.js';
 import { marry, search, settle } from './sfm/looks.js';
 import { map } from './sfm/mapper.js';
 import { follow } from './sfm/live.js';
+import { early } from './sfm/early.js';
 import { toMesh } from './mesh.js';
 import { NARROW, maybePlate, steep } from './steps.js';
 import { paint } from './texture.js';
@@ -30,6 +31,7 @@ export const work = {
   search,
   marry,
   follow,
+  early,
   round: ({ round, options }, tell) => readRound(round, options, tell),
 };
 
@@ -43,6 +45,9 @@ export const work = {
 //   rgba   optional, the whole photo at mask size
 //   maybe  optional, 1 = perhaps a part of the object the outline lacks
 //   focal  optional, focal length in mask pixels, as noted in the photo file
+//   early  optional, { R, t, focal }: the camera as found while taking pictures
+//   lined  optional: something was put into the object to measure its inside, which
+//          must not show in the model
 // progress(step, part): the steps are named in steps.js.
 // Returns the textured mesh plus a report about the photos. If that is impossible,
 // throws an error with a reason and `clues`.
@@ -180,7 +185,7 @@ async function build({ views, space, floor, body, cameras, upright, neighbours, 
   progress('surface', 0);
   const shape = toMesh(grid);
   if (!shape.indices.length) throw new Error(MISMATCH);
-  const model = paint(shape, views, grid, (f) => progress('surface', 0.1 + 0.9 * f));
+  const model = paint(shape, bare(views), grid, (f) => progress('surface', 0.1 + 0.9 * f));
   if (report.way === 'free') face(model, views.filter((v) => v.carves !== false).map((v) => v.eye));
   centre(model);
   model.report = report;
@@ -209,17 +214,23 @@ export async function round({ views, space, body, neighbours, report }, options,
   // Glass is no help when looking for its inside; a wide top is telling enough.
   report.glass = report.clear > 0.35;
   const most = Math.max(...body.radii);
-  if (body.radii.at(-4) > 0.5 * most && (open > 0.3 || report.glass)) {
+  if (body.radii.at(-4) > 0.5 * most && (open > 0.3 || report.glass || options.hollow)) {
     body = rimmed(body);
     shapeRound(body, grid, views, grip);
     empty(body, grid);
   }
   progress('surface', 0);
-  const model = paint(toMesh(grid), views, grid, (f) => progress('surface', 0.1 + 0.9 * f), body);
+  const model = paint(toMesh(grid), bare(views), grid, (f) => progress('surface', 0.1 + 0.9 * f), body);
   face(model, views.map((v) => v.eye));
   centre(model);
   model.report = report;
   return model;
+}
+
+// The photos that show the object as it is.
+function bare(views) {
+  const own = views.filter((v) => !v.lined);
+  return own.length ? own : views;
 }
 
 // Turns the model so that the side most photos show is seen first.

@@ -13,7 +13,27 @@ Finger drehen kann. Alles wird auf dem Handy berechnet, Fotos werden nie hochgel
 
 ## Aufnehmen
 
-**Frei aufnehmen** ist der einfachste Weg, für alles mit Muster, Schrift oder vielen
+**Mit Begleitung aufnehmen** ist der einfachste Weg. Den Gegenstand auf eine bunte Zeitung
+stellen und auf den Knopf tippen; alles Weitere sagt die App, laut und auf dem Bildschirm:
+
+- Sie sagt, wohin du gehst und wie hoch du das Handy hältst, löst an der richtigen Stelle
+  selbst aus und merkt, wann du einmal herum bist.
+- Sie rechnet schon während der Aufnahme mit. Oben rechts wächst eine kleine Vorschau.
+- Verwackelte, angeschnittene und unbrauchbare Bilder löscht sie und schickt dich genau
+  dorthin zurück, wo eins fehlt.
+- Liegt eine Seite im Schatten, lässt sie dich die Unterlage mitsamt dem Gegenstand drehen
+  und ersetzt die dunklen Bilder.
+- Sie fragt, ob er innen hohl ist. Ist er innen einfarbig, bittet sie um ein Stück Zeitung
+  darin: Ohne Muster ist die Tiefe nicht zu sehen. Die Zeitung erscheint nicht im Modell.
+- Hat er genug eigenes Muster, darfst du ihn auf den Kopf stellen, für die Unterseite.
+- Drehst du ihn lieber in der Hand, merkt sie das (oder fragt nach) und stellt sich darauf ein.
+- Kommst du irgendwo nicht hin: **Auslassen**. Genug: **Fertig**. Ist alles da, rechnet sie
+  von selbst zu Ende. **Ton aus** schaltet die Stimme ab.
+
+Geantwortet wird mit Knöpfen, nicht mit der Stimme: Spracherkennung würde den Ton bei
+den meisten Handys ins Internet schicken.
+
+**Frei aufnehmen** geht ohne Anleitung, für alles mit Muster, Schrift oder vielen
 Einzelheiten:
 
 1. Gegenstand groß in den Kreis halten oder hinstellen. Viel Licht.
@@ -97,6 +117,8 @@ Plain JavaScript without a build step. Serve the folder with any web server, e.g
 | `js/geometry.js` | Camera and turntable model |
 | `js/making.js`, `js/steps.js` | The window shown while a model is made: steps, time left, how it ended |
 | `js/live.js`, `js/sfm/live.js` | While pictures are taken: do they fit together, is there enough pattern |
+| `js/guide.js`, `js/director.js`, `js/voice.js` | The talking guide: connects camera, voice and display; what to do next (no display, no camera, testable); speaking |
+| `js/sfm/early.js` | Calculates along while the guide takes pictures: from where was each taken? The final calculation goes on from there |
 | `js/report.js` | One picture of all photos and what was recognised, to find out what went wrong |
 | `js/reconstruct.js`, `js/worker.js`, `js/crew.js` | The way from photos to model; spreading the work over processor cores |
 | `js/sfm/` | Free photos: structure from motion (`features` SIFT, `match`, `pose` minimal solvers, `mapper` incremental mapping, `adjust` bundle adjustment, `outlines` has wrongly recognised photos looked at again once the cameras are known, `ground` finds the table, `looks` finds the cameras of plain things from outlines and areas of colour, after BARF and Plenoxels, `gpu` does the same on the graphics chip where that is possible and faster, `arrange` puts it together) |
@@ -121,6 +143,7 @@ When adding a file, also list it in `sw.js` and raise the cache number there.
 
 Test (needs Playwright with Chromium): `node test/e2e.mjs`.
 Choice of pictures (Node only): `node test/pick.mjs`.
+The guide: its decisions with simulated people, `node test/director.mjs` (Node only); the calculation running along, `node test/early.mjs [plain]`; everything from the first tap to the model, `node test/guide.mjs mug|plain|hand [folder]`. The inside of a plain cup, with and without newspaper in it: `node test/lining.mjs none|lined|guess [picture.png]`.
 Free photos: `node test/free.mjs [picture.png] [plain | number of motifs] [later]` (fewer motifs are harder; `later`: a few photos added afterwards). What people see meanwhile: `node test/making.mjs`. Automatic pictures and video: `node test/film.mjs camera|quick|file` (`camera picture.png poor`: is there a warning in time?). A sliding plate: `node test/slip.mjs`. Hollows (Node only): `node test/depth.mjs`. Being closed midway: `node test/resume.mjs`, and late in a long calculation, which must not start over: `node test/notes.mjs`. Recognition that fails to load: `node test/blind.mjs`. Round, shiny and clear things (Node only): `node test/round.mjs`. Plain things without a pattern (Node only): `node test/looks.mjs`; thin ones: `node test/thin.mjs`. What the app advises for them, a newspaper: `node test/news.mjs`. A cup turned by hand in large steps: `node test/cup.mjs`. A recognition that gets stuck, and giving up: `node test/stuck.mjs`. Graphics chip: `node test/gpu.mjs`. Bad input (Node only): `node test/robust.mjs`. Loose pieces no photo shows (Node only): `node test/phantom.mjs`. Outlines that show only a part, like the picture on a box (Node only): `node test/parts.mjs`. Photos lost by a slip, a bad file or a tap at the wrong moment, and starting without a network: `node test/keep.mjs`
 
 Which algorithms could help with what is collected in [ALGORITHMEN.md](ALGORITHMEN.md) (German).

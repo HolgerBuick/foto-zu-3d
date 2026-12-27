@@ -5,6 +5,7 @@ import { sample, signedDistance } from '../calibrate.js';
 import { apply } from '../geometry.js';
 import { detect, digest } from './features.js';
 import { candidates } from './match.js';
+import { carryOn } from './mapper.js';
 import { between } from './pose.js';
 import { isRound, turnedBody } from '../round.js';
 import { byLooks } from './looks.js';
@@ -120,14 +121,15 @@ function join(lists) {
 }
 
 // Spots of one photo, in outline pixels; on the object, or (whole: true) anywhere.
-// slanted: search closely for surfaces seen at a slant, too.
-export function findSpots({ width, height, box, clear, tex, rgba, whole, slanted }) {
+// slanted: search closely for surfaces seen at a slant, too; limit: longest side of the
+// picture searched, most: number of spots, both for a quicker look.
+export function findSpots({ width, height, box, clear, tex, rgba, whole, slanted, limit, most = MOST }) {
   const x0 = whole ? 0 : Math.max(0, Math.floor((box.x0 - 4 - tex.x) * tex.scale));
   const y0 = whole ? 0 : Math.max(0, Math.floor((box.y0 - 4 - tex.y) * tex.scale));
   const [left, top, scale] = whole ? [0, 0, 1] : [tex.x + x0 / tex.scale, tex.y + y0 / tex.scale, tex.scale];
-  const look = (limit) => (whole
-    ? greyOf({ rgba, width }, 0, 0, width, height, limit)
-    : greyOf(tex, x0, y0, Math.min(tex.width - x0, Math.ceil((box.x1 - box.x0 + 9) * scale)), Math.min(tex.height - y0, Math.ceil((box.y1 - box.y0 + 9) * scale)), limit));
+  const look = (longest) => (whole
+    ? greyOf({ rgba, width }, 0, 0, width, height, longest)
+    : greyOf(tex, x0, y0, Math.min(tex.width - x0, Math.ceil((box.x1 - box.x0 + 9) * scale)), Math.min(tex.height - y0, Math.ceil((box.y1 - box.y0 + 9) * scale)), longest));
   // One search; `back` leads from the searched picture to the unstretched one.
   const search = (picture, factor, most, back = (x, y) => [x, y]) => {
     const place = (x, y) => back(x, y).map((v, k) => [left, top][k] + v / factor);
@@ -137,8 +139,8 @@ export function findSpots({ width, height, box, clear, tex, rgba, whole, slanted
     found.size = found.size.map((v) => v / factor);
     return found;
   };
-  const picture = look();
-  let found = search(picture, picture.factor * scale, MOST);
+  const picture = look(limit);
+  let found = search(picture, picture.factor * scale, most);
   if (slanted) {
     const small = look(SLANTED);
     found = join([found, ...[0, 1, 2, 3].map((k) => {
@@ -250,7 +252,9 @@ export async function arrange(rounds, options, progress, crew) {
     if (worth(result) > most) [best, most] = [result, worth(result)];
   };
   const around = rounds.every((r) => !r.fixed) && useful.every((p) => p.rgba);
-  for (const whole of around ? [false, true] : [false]) {
+  // Already known to have hardly any pattern of its own? Then the surroundings first.
+  const plain = useful.filter((p) => p.early?.plain).length > 0.5 * useful.length;
+  for (const whole of !around ? [false] : plain ? [true, false] : [false, true]) {
     // The second time all of this is one step.
     const say = (step, from, to) => (f) => (whole ? progress('around', from + (to - from) * f) : progress(step, f));
     const [search, check, place] = [say('spots', 0, 0.25), say('compare', 0.25, 0.4), say('places', 0.4, 1)];
@@ -264,7 +268,10 @@ export async function arrange(rounds, options, progress, crew) {
     };
     const seen = useful.map((p, i) => ({ ...spots[i], focal: p.focal, cx: p.width / 2, cy: p.height / 2, group: p.group, loose: p.loose }));
     check(0);
-    const matches = await link(seen, candidates(seen), check);
+    // Once the object lies another way, its surroundings do not fit any more.
+    const together = whole && new Set(useful.map((p) => p.lying ?? 0)).size > 1;
+    const pairs = candidates(seen).filter(([a, b]) => !together || (useful[a].lying ?? 0) === (useful[b].lying ?? 0));
+    const matches = await link(seen, pairs, check);
     place(0);
     clues.spots = Math.max(clues.spots, median(spots.map((o) => o.x.length)));
     clues.linked = Math.max(clues.linked, new Set(matches.flatMap((m) => [m.a, m.b])).size);
@@ -293,7 +300,15 @@ export async function arrange(rounds, options, progress, crew) {
       return tries.filter(Boolean).sort((p, q) => q.agreement - p.agreement);
     };
     let promising = zooms;
-    if (zooms.length > 2) {
+    // Much has been found out while the pictures were taken: go on from there.
+    const all = [];
+    if (useful.filter((p) => p.early).length >= 0.6 * useful.length) {
+      const found = carryOn({ photos: own, matches, limit: LIMIT, known: useful.map((p) => p.early ?? null) }, (f) => place(0.9 * f));
+      if (found?.placed >= 0.8 * useful.length && found.error < 1) all.push(found);
+    }
+    const headStart = all.length > 0;
+    clues.early ||= headStart;
+    if (!headStart && zooms.length > 2) {
       // Go on from the picture angle each try has arrived at; often it is the same.
       const tries = await attempt(zooms, true, (f) => place(0.35 * f));
       const reached = tries.map(({ poses, agreement }) => {
@@ -311,8 +326,7 @@ export async function arrange(rounds, options, progress, crew) {
       promising.sort((a, b) => usual(a) - usual(b));
     }
 
-    const all = [];
-    for (const [k, zoom] of promising.entries()) {
+    for (const [k, zoom] of headStart ? [] : promising.entries()) {
       all.push(...(await attempt([zoom], false, (f) => place(0.35 + (0.6 * (k + f)) / promising.length))));
       if (all[0]?.placed >= 0.7 * useful.length) break;
     }
@@ -320,7 +334,8 @@ export async function arrange(rounds, options, progress, crew) {
 
     // Photos left over are often slanted views. Look at them more closely.
     const left = all.length ? useful.flatMap((_, i) => (all[0].poses[i] ? [] : [i])) : [];
-    if (!whole && left.length > 1 && all[0].placed >= useful.length * 0.3) {
+    const spare = headStart ? 0.1 * useful.length : 1; // the guide has seen to it that no side is missing
+    if (!whole && left.length > spare && all[0].placed >= useful.length * 0.3) {
       progress('slanted', 0);
       const closer = await crew.run('spots', left.map((i) => ({ ...jobs[i], slanted: true })), (f) => progress('slanted', 0.4 * f));
       const again = [...seen];
@@ -344,10 +359,10 @@ export async function arrange(rounds, options, progress, crew) {
       standing = false;
       if (place && around && (whole || found.placed > 0.5 * useful.length)) {
         progress('table', 0);
-        const points = whole ? found.points.map(({ X }) => place.into(X)) : await aroundIt(place.views, crew, (f) => progress('table', f));
+        const points = whole ? found.points.map(({ X }) => place.into(X)) : await aroundIt(stood(place.views), crew, (f) => progress('table', f));
         standing = points.length > 100;
-        const table = standing && ground(points, place.views, solidOf(vote(place.views.filter((v) => v.trusted), place.ball)), place.ball.max[0] / 1.6, [0, 1, 0]);
-        const cleared = table ? offTable(place.views, table) : [];
+        const table = standing && ground(points, stood(place.views), solidOf(vote(place.views.filter((v) => v.trusted), place.ball)), place.ball.max[0] / 1.6, [0, 1, 0]);
+        const cleared = table ? offTable(stood(place.views), table) : [];
         if (cleared.length) {
           const agree = (views) => coverage(views, carve(views, place.ball, 64, () => {}));
           const before = agree(place.views.filter((v) => v.trusted));
@@ -367,7 +382,7 @@ export async function arrange(rounds, options, progress, crew) {
             place = turned(to, table);
           } else if (place !== to) {
             // The same table, seen from the new middle of the object.
-            const again = ground(points.map(to.back).map(place.into), place.views, solidOf(vote(place.views.filter((v) => v.trusted), place.ball)), place.ball.max[0] / 1.6, [0, 1, 0]);
+            const again = ground(points.map(to.back).map(place.into), stood(place.views), solidOf(vote(place.views.filter((v) => v.trusted), place.ball)), place.ball.max[0] / 1.6, [0, 1, 0]);
             if (again) place = turned(place, again);
           }
         } else if (table) place = turned(place, table);
@@ -387,9 +402,16 @@ export async function arrange(rounds, options, progress, crew) {
   return { scene: best, clues };
 }
 
+// Those taken before the object was turned over, if it is known that it was: they tell
+// where up is, and what stands around it.
+function stood(views) {
+  const first = views.filter((v) => !v.lying);
+  return first.length >= 6 ? first : views;
+}
+
 // Brings the cameras into handy coordinates: object at the origin, Y up, typical
 // distance 1.
-function locate(photos, { poses, error, standing = null }) {
+export function locate(photos, { poses, error, standing = null }) {
   let views = photos.flatMap((photo, i) => (poses[i] ? [{ ...photo, ...poses[i] }] : []));
   const found = focus(views);
   if (!found) return null;
@@ -400,10 +422,11 @@ function locate(photos, { poses, error, standing = null }) {
   const scale = 1 / median(views.map(depth));
 
   // Upright as in most photos; if they show it every way up, as in the first one.
-  const mean = [0, 1, 2].map((k) => views.reduce((s, v) => s - v.R[3 + k], 0) / views.length);
+  const some = stood(views);
+  const mean = [0, 1, 2].map((k) => some.reduce((s, v) => s - v.R[3 + k], 0) / some.length);
   const upright = Math.hypot(...mean) > 0.55;
-  const up = standing ?? unit(upright ? uprightOf(views) : views[0].R.slice(3, 6).map((v) => -v));
-  const towards = views[0].R.slice(6, 9).map((v) => -v);
+  const up = standing ?? unit(upright ? uprightOf(some) : some[0].R.slice(3, 6).map((v) => -v));
+  const towards = some[0].R.slice(6, 9).map((v) => -v);
   const right = unit(cross(up, towards));
   const Q = [...right, ...up, ...cross(right, up)];
   views = views.map((v) => {
@@ -418,7 +441,7 @@ function locate(photos, { poses, error, standing = null }) {
 }
 
 // The largest connected part of an outline.
-function largest(mask, width) {
+export function largest(mask, width) {
   const out = new Uint8Array(mask.length);
   const seen = new Uint8Array(mask.length);
   let best = [];
@@ -528,8 +551,9 @@ function scene(photos, total, { points, error, whole, standing: still, handled }
   const eyes = views.map((v) => v.eye);
   // Flat ends are only sought on things that stand: no camera tilted sideways, none
   // looking from below.
-  const tilts = views.map((v) => Math.abs(v.R[1]));
-  const standing = median(tilts) < 0.12 && eyes.every((e) => e[1] > space.min[1]);
+  const first = stood(views);
+  const tilts = first.map((v) => Math.abs(v.R[1]));
+  const standing = median(tilts) < 0.12 && first.every(({ eye: e }) => e[1] > space.min[1]);
   return {
     views,
     space,
@@ -537,7 +561,7 @@ function scene(photos, total, { points, error, whole, standing: still, handled }
     body,
     fit,
     upright,
-    cameras: !standing ? [] : eyes.map(([x, y, z]) => ({ height: y, distance: Math.hypot(x, z) })),
+    cameras: !standing ? [] : first.map(({ eye: [x, y, z] }) => ({ height: y, distance: Math.hypot(x, z) })),
     neighbours: neighboursOf(eyes),
     report: {
       way: 'free',

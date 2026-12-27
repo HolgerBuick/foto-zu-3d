@@ -102,6 +102,12 @@ Umrisse können nichts Hohles zeigen.
   Beleg in `depth.js`, an die Kameras angepasst. Gewinn ungeprüft.
 - **PatchMatch-Stereo** statt des jetzigen Vergleichs: genauer, deutlich teurer.
 
+- **Muster hineinbringen** (gebaut): Eine glatte Tasse zeigt innen nichts, woran sich Tiefe
+  messen ließe. Etwas hineinzuhalten und zu bewegen (ein Löffel) hilft kaum: Vergleichbar
+  sind nur Stellen, die auf mehreren Fotos am selben Ort bleiben. Ein Stück Zeitung an Wand
+  und Boden bleibt liegen und bringt genau das fehlende Muster mit. Diese Fotos zählen für die
+  Form, nicht für die Oberfläche. Der Begleiter bittet darum, wenn es innen einfarbig ist.
+
 ## 4. Aussehen der Oberfläche
 
 - **Nähte beim Bekleben**: eine Ansicht je Fläche per Energie-Minimierung wählen
@@ -109,6 +115,18 @@ Umrisse können nichts Hohles zeigen.
 - **Gaussian Splatting** auf dem Handy
   ([PocketGS](https://arxiv.org/abs/2601.17354) berichtet etwa 4 Minuten auf
   einem iPhone 15). Schöner bei Glanz und Feinem, aber kein Netz für `.glb`.
+
+## Begleitete Aufnahme (gebaut)
+
+Die beste Rechnung ersetzt kein fehlendes Foto. Deshalb rechnet `sfm/early.js` schon beim
+Aufnehmen: Jedes neue Bild wird mit den letzten und den ähnlichsten verglichen und an die
+bekannten Kameras angehängt. `director.js` entscheidet daraus, was als Nächstes nötig ist.
+
+- Der Drehsensor sagt sofort, wo das Handy steht, driftet aber. Die Rechnung ist langsamer,
+  aber genau, und korrigiert ihn. Erst beides zusammen ergibt „hier fehlt noch eins“.
+- Liegt der Gegenstand anders herum, zählen nur noch Stellen auf ihm selbst. Ohne eigenes
+  Muster wird die Unterseite gar nicht erst angeboten.
+- Die gefundenen Kameras sind der Anfang der endgültigen Rechnung.
 
 ## 5. Messen, bevor man ändert
 

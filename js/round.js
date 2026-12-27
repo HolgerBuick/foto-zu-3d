@@ -474,13 +474,14 @@ export function handle(body, views) {
         if (free > near) gap++;
       }
       if (top - bottom < 0.7 * (rows.at(-1) - rows[0])) continue; // a scrap hanging down
-      if (gap < 0.14 * high || top - bottom < 0.25 * high || hole < 0.25 * cells.length || out < 0.2 * fine || out > 1.2 * fine) continue;
+      if (gap < 0.14 * high || top - bottom < 0.25 * high || out < 0.2 * fine || out > 1.2 * fine) continue;
       // A band, not a tangle of specks as patterned cloth gives.
       const among = new Set(cells);
       const inner = cells.filter((p) => [p - wide, p + wide, p - 1, p + 1].every((o) => among.has(o))).length;
       if (inner < 0.4 * cells.length) continue;
       // A bow is about equally thick all along, unlike what happens to stand behind.
-      if (cells.length > 0.75 * (cells.length + hole)) continue;
+      // Seen from above its hole looks smaller: fine if the piece is all of one kind.
+      if (cells.length > (inner > 0.7 * cells.length ? 0.85 : 0.75) * (cells.length + hole)) continue;
       const value = cells.length * worth(cells);
       if (!best || value > best.value) best = { cells, value };
     }
