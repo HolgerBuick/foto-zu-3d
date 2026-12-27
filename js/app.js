@@ -8,6 +8,7 @@ import { lookOf, toGlb, withLook } from './glb.js';
 import { abandon, atOnce, lookAgain, onLoading, oneByOne, recognise, warmUp, releaseRecogniser } from './recognise.js';
 import { watchForStillness, beep } from './capture.js';
 import * as making from './making.js';
+import { forget, noteFor } from './notes.js';
 import { pick } from './pick.js';
 import { zip } from './zip.js';
 import { overview } from './report.js';
@@ -128,8 +129,8 @@ async function restore() {
   $('method').value = work.method ?? 'smart';
   refresh();
   if (unreadable) $('status').textContent += ` ${unreadable === 1 ? 'Ein Foto ließ' : `${unreadable} Fotos ließen`} sich nicht mehr lesen.`;
-  if (work.attempt && work.attempt < 3) {
-    build(work.attempt + 1);
+  if (work.attempt && (away || work.attempt < 3)) {
+    build(away ? work.attempt : work.attempt + 1, true);
   } else if (work.attempt) {
     attempt = 0;
     save();
@@ -155,8 +156,15 @@ function maySleep() {
   wakeLock = null;
 }
 
+// Was the app in the background when it was last open? If the phone closed it then,
+// that was to make room, not because the calculation asks too much of it.
+const AWAY = 'away';
+const away = localStorage.getItem(AWAY) !== null;
+localStorage.removeItem(AWAY);
+
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible') return localStorage.setItem(AWAY, '');
+  localStorage.removeItem(AWAY);
   if (attempt || $('capture').open) stayAwake();
   // Some phones switch the camera off meanwhile.
   if ($('capture').open && stream?.getVideoTracks()[0].readyState === 'ended') $('capture').close();
@@ -945,7 +953,8 @@ function describePlate({ error, dropped, second, rounds: found }, clipped) {
 
 $('build').onclick = () => build(1);
 
-async function build(count) {
+// resumed: carrying on after the app was closed.
+async function build(count, resumed = false) {
   if (attempt) return;
   attempt = count;
   if (count > 1) oneByOne();
@@ -953,7 +962,7 @@ async function build(count) {
   for (const id of locked) $(id).disabled = true;
   const chosen = rounds.filter((r) => usable(r) || adds(r));
   const ending = ['shape', ...($('deepen').checked ? ['depth'] : []), 'surface', 'save'];
-  const before = count > 1 && making.interrupted();
+  const before = resumed && making.interrupted();
   let stopped = false;
   halt = null;
   // Whatever is being waited for: giving up counts at once.
@@ -964,8 +973,8 @@ async function build(count) {
   making.begin(
     ['find', ...waysFor(chosen.map((r) => ({ photos: r.photos, free: r.kind === 'free' }))), ...ending],
     chosen.reduce((sum, r) => sum + r.photos.length, 0),
-    count > 1
-      ? `Das Handy hatte die App geschlossen${before ? `, beim Schritt „${before}“` : ''}. Deine Fotos sind noch da. Das ist Versuch ${count} von 3, er braucht weniger Speicher. Bitte lass die App offen.`
+    resumed
+      ? `Das Handy hatte die App geschlossen${before ? `, beim Schritt „${before}“` : ''}. Deine Fotos sind noch da, und was schon berechnet war, wird nicht noch einmal gerechnet.${count > 1 ? ` Das ist Versuch ${count} von 3, er braucht weniger Speicher.` : ''} Bitte lass die App offen.`
       : 'Bitte lass die App offen, sonst rechnet das Handy nicht weiter. Deine Fotos sind gespeichert.',
     () => {
       stopped = true;
@@ -977,6 +986,12 @@ async function build(count) {
   stayAwake();
   try {
     await unless(save());
+    // What was noted holds as long as photos and settings stay the same.
+    await unless(noteFor(JSON.stringify([
+      chosen.map((r) => [r.kind, r.tilt, r.point, r.photos.map((p) => p.id), r.background?.id]),
+      $('method').value,
+      SETTINGS.map((id) => ($(id).type === 'checkbox' ? $(id).checked : $(id).value)),
+    ])));
     failures = 0;
     const input = [];
     let clipped = 0;
@@ -1052,6 +1067,7 @@ async function build(count) {
     $('report').dataset.report = JSON.stringify(report);
     $('status').textContent = 'Fertig.';
     await keep();
+    await forget();
     const good = convincing(report);
     outcome(good ? 'good' : 'poor', good ? 'Dein 3D-Modell ist fertig' : 'Das Modell ist fertig, aber ungenau', $('report').textContent.replace('✓ ', ''), { report });
   } catch (error) {
@@ -1059,6 +1075,7 @@ async function build(count) {
       outcome('none', 'Abgebrochen', 'Deine Fotos sind noch da. Du kannst die Berechnung jederzeit neu starten.');
       $('status').textContent = 'Die Berechnung wurde abgebrochen.';
     } else {
+      await forget(); // another try starts from the beginning
       console.error(error);
       const text = error.constructor === Error ? error.message : broken(error.message);
       $('status').textContent = `Das hat nicht geklappt: ${text}`;

@@ -1,4 +1,5 @@
 import { makeCrew } from './crew.js';
+import { notebook, remembering } from './notes.js';
 import { reconstruct, work } from './reconstruct.js';
 import { withChip } from './sfm/gpu.js';
 
@@ -23,10 +24,11 @@ const ask = (question) => new Promise((resolve, reject) => {
   waiting.push({ resolve, reject });
   self.postMessage({ question });
 });
-const again = {
-  look: (number, points) => ask({ number, points }),
+// Looking again takes the recognition a while, cutting out does not.
+const again = (recall) => ({
+  look: (number, points) => recall(`look ${number}`, () => ask({ number, points })),
   crop: (number, box) => ask({ number, box }),
-};
+});
 
 self.onmessage = async ({ data: { name, job, shared, rounds, options, answer, failed } }) => {
   if (answer || failed) {
@@ -46,7 +48,8 @@ self.onmessage = async ({ data: { name, job, shared, rounds, options, answer, fa
     const spawn = self.Worker && (() => new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }));
     crew = makeCrew(work, spawn, options.helpers);
     const quick = withChip(crew, (found) => (chip = found));
-    const model = await reconstruct(rounds, options.again ? { ...options, again } : options, (step, part) => self.postMessage({ step, part }), quick);
+    const recall = notebook();
+    const model = await reconstruct(rounds, options.again ? { ...options, again: again(recall) } : options, (step, part) => self.postMessage({ step, part }), remembering(quick, recall));
     quick.close();
     if (chip) model.report.chip = chip;
     self.postMessage({ model }, [
