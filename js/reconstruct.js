@@ -214,7 +214,7 @@ export async function round({ views, space, body, neighbours, report }, options,
   // Glass is no help when looking for its inside; a wide top is telling enough.
   report.glass = report.clear > 0.35;
   const most = Math.max(...body.radii);
-  if (body.radii.at(-4) > 0.5 * most && (open > 0.3 || report.glass || options.hollow)) {
+  if (body.radii.at(-4) > 0.5 * most && (open > 0.3 || report.glass || options.hollow || views.some((v) => v.lined))) {
     body = rimmed(body);
     shapeRound(body, grid, views, grip);
     empty(body, grid);

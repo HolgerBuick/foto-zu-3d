@@ -562,7 +562,7 @@ function scene(photos, total, { points, error, whole, standing: still, handled }
     fit,
     upright,
     cameras: !standing ? [] : first.map(({ eye: [x, y, z] }) => ({ height: y, distance: Math.hypot(x, z) })),
-    neighbours: neighboursOf(eyes),
+    neighbours: neighboursOf(eyes, views.map((v) => !!v.lined)),
     report: {
       way: 'free',
       whole,
@@ -641,17 +641,19 @@ function extent({ field, size, origin, step }) {
   return { min: lo.map((v, k) => origin[k] + (v - 1.5) * step), max: hi.map((v, k) => origin[k] + (v + 1.5) * step) };
 }
 
-// For depth.js: photos from a little to one side and to the other.
-export function neighboursOf(eyes) {
+// For depth.js: photos from a little to one side and to the other. lined: with something
+// put into the object; such photos only compare with each other.
+export function neighboursOf(eyes, lined = []) {
   const directions = eyes.map(unit);
   const angle = (i, j) => Math.acos(Math.max(-1, Math.min(1, dot(directions[i], directions[j])))) / RAD;
+  const alike = (i, j) => !!lined[i] === !!lined[j];
   // Of many photos, a well spread selection is enough.
   const chosen = [0];
   while (chosen.length < Math.min(24, eyes.length)) {
     let far = -1;
     let most = 4;
     directions.forEach((_, i) => {
-      const near = Math.min(...chosen.map((c) => angle(i, c)));
+      const near = Math.min(...chosen.map((c) => (alike(i, c) ? angle(i, c) : Infinity)));
       if (near > most) [far, most] = [i, near];
     });
     if (far < 0) break;
@@ -659,7 +661,7 @@ export function neighboursOf(eyes) {
   }
   return eyes.map((_, i) => {
     if (!chosen.includes(i)) return { sides: [[], []], check: null };
-    const near = eyes.map((_, j) => ({ j, a: angle(i, j) })).filter(({ a }) => a > 5 && a < 32).sort((p, q) => Math.abs(p.a - 14) - Math.abs(q.a - 14));
+    const near = eyes.map((_, j) => ({ j, a: angle(i, j) })).filter(({ j, a }) => alike(i, j) && a > 5 && a < 32).sort((p, q) => Math.abs(p.a - 14) - Math.abs(q.a - 14));
     const sides = [[], []];
     if (near.length) {
       const along = minus(directions[near[0].j], directions[i]);
@@ -668,7 +670,7 @@ export function neighboursOf(eyes) {
         if (side.length < 2) side.push(j);
       }
     }
-    const check = chosen.filter((j) => j !== i && angle(i, j) < 50).sort((p, q) => angle(i, p) - angle(i, q)).slice(0, 5);
+    const check = chosen.filter((j) => j !== i && alike(i, j) && angle(i, j) < 50).sort((p, q) => angle(i, p) - angle(i, q)).slice(0, 5);
     return { sides, check };
   });
 }

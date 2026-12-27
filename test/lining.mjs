@@ -29,7 +29,20 @@ try {
   await page.setInputFiles('#files', photos.map((p, i) => ({ name: `${String(i).padStart(2, '0')}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(p, 'base64') })));
   await page.waitForFunction((n) => document.querySelectorAll('#thumbs img').length === n, photos.length, { timeout: 30000 });
   if (way === 'guess') await page.selectOption('#hollow', '0.045');
-  if (way === 'lined') await page.evaluate((n) => window.markLined?.(n), photos.length - 8);
+  if (way === 'lined') {
+    // The guide notes with every photo whether something was in the cup.
+    await page.waitForFunction(async (n) => (await (await import('./js/store.js')).readWork())?.rounds[0]?.photos.length === n, photos.length);
+    await page.waitForTimeout(1500);
+    await page.evaluate(async () => {
+      const store = await import('./js/store.js');
+      const work = await store.readWork();
+      work.rounds[0].marks.forEach((mark, k, all) => (mark.lined = k >= all.length - 8));
+      await store.saveWork(work);
+    });
+    await page.reload();
+    await page.waitForFunction((n) => document.querySelectorAll('#thumbs img').length === n, photos.length, { timeout: 30000 });
+    assert.equal(await page.evaluate(async () => (await (await import('./js/store.js')).readWork()).rounds[0].marks.filter((m) => m.lined).length), 8);
+  }
   const started = Date.now();
   await page.click('#build');
   await page.waitForSelector('#making:not([data-state=busy])', { timeout: 200000, state: 'attached' });
