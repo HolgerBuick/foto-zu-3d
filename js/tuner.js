@@ -1,5 +1,5 @@
-// Sounds that lead to the next picture, like tuning in to a radio station: hiss while the
-// phone is far off, and a tone that gets higher, clearer and louder the nearer it comes.
+// Sounds that lead to the next picture: soft single notes, like a wooden chime. The nearer
+// the phone comes to it, the higher they are and the closer they follow each other.
 // Also short signals for whether the thing may be moved. Works without the voice.
 import { sound } from './capture.js';
 
@@ -12,66 +12,46 @@ try {
 }
 
 const FAR = 90; // degrees; further away all sounds the same
+const NOTES = [392, 440, 523, 587, 659, 784, 880]; // five tones per octave: none clashes
 
-// off: degrees to the place of the next picture. How well it is tuned in, 0..1, pitch in
-// Hz, and how loud tone and hiss are.
+// off: degrees to the place of the next picture. The note to play, how loud, and after
+// how many seconds the next one.
 export function station(off) {
   const near = 1 - Math.min(1, off / FAR);
-  const clear = 1 / (1 + (off / 9) ** 2);
-  return { clear, pitch: 330 * 2 ** (1.6 * near), tone: 0.025 + 0.085 * clear, hiss: 0.07 * (1 - clear) };
+  return { pitch: NOTES[Math.round(near * (NOTES.length - 1))], volume: 0.04 + 0.04 * near, every: 2.4 - 1.8 * near };
 }
 
 export function createTuner() {
-  let parts = null;
-  function start() {
-    const audio = sound();
-    if (!audio) return null;
-    const noise = audio.createBuffer(1, audio.sampleRate * 2, audio.sampleRate);
-    const data = noise.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-    const source = audio.createBufferSource();
-    source.buffer = noise;
-    source.loop = true;
-    const band = audio.createBiquadFilter();
-    band.type = 'bandpass';
-    band.frequency.value = 1800;
-    band.Q.value = 0.6;
+  let next = 0; // when the next note is due, on the clock of the sound
+  // A note that begins softly and dies away quickly.
+  function note(audio, pitch, volume, at) {
     const tone = audio.createOscillator();
-    tone.type = 'triangle';
-    const [loud, hiss, all] = [0, 0, 0].map(() => {
-      const gain = audio.createGain();
-      gain.gain.value = 0;
-      return gain;
-    });
-    // Too close or too far away: the tone trembles.
-    const shake = audio.createOscillator();
-    const depth = audio.createGain();
-    depth.gain.value = 0;
-    shake.connect(depth).connect(tone.frequency);
-    source.connect(band).connect(hiss).connect(all);
-    tone.connect(loud).connect(all);
-    all.connect(audio.destination);
-    for (const one of [source, tone, shake]) one.start();
-    return { audio, source, tone, loud, hiss, all, shake, depth };
+    const gain = audio.createGain();
+    tone.frequency.value = pitch;
+    gain.gain.setValueAtTime(0.0001, at);
+    gain.gain.exponentialRampToValueAtTime(volume, at + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.3);
+    tone.connect(gain).connect(audio.destination);
+    tone.start(at);
+    tone.stop(at + 0.32);
   }
   return {
-    // off: see station(), null: nothing to look for; reach: 1 too close, -1 too far;
-    // speaking: the voice comes first.
+    // Called all the time. off: see station(), null: nothing to look for; reach: 1 too
+    // close, -1 too far; speaking: then it is quiet.
     tune({ off, reach = 0, speaking = false }) {
+      if (silent || speaking || off === null) return;
       try {
-        if (!parts && (silent || off === null)) return;
-        parts ??= start();
-        if (!parts) return;
-        const { audio, tone, loud, hiss, all, shake, depth } = parts;
-        const to = (value, target, time = 0.06) => value.setTargetAtTime(target, audio.currentTime, time);
-        to(all.gain, silent || off === null ? 0 : speaking ? 0.25 : 1);
-        if (off === null) return;
+        const audio = sound();
+        if (!audio) return;
+        const at = audio.currentTime;
         const s = station(off);
-        to(tone.frequency, s.pitch);
-        to(loud.gain, s.tone);
-        to(hiss.gain, s.hiss);
-        to(shake.frequency, reach > 0 ? 9 : 4);
-        to(depth.gain, reach ? s.pitch * 0.08 : 0);
+        // Nearer now: do not wait out the long gap from before.
+        next = Math.min(next, at + s.every);
+        if (at < next) return;
+        next = at + s.every;
+        note(audio, s.pitch, s.volume, at);
+        // Too close: a second note that steps down, away; too far: one that steps up.
+        if (reach) note(audio, s.pitch * (reach > 0 ? 0.75 : 1.33), s.volume, at + 0.14);
       } catch (error) {
         console.warn(error); // only an extra
       }
@@ -103,11 +83,7 @@ export function createTuner() {
       if (kind === 'moved') navigator.vibrate?.([80, 60, 80, 60, 80]);
     },
     stop() {
-      if (!parts) return;
-      const { source, tone, shake, all } = parts;
-      for (const one of [source, tone, shake]) one.stop();
-      all.disconnect();
-      parts = null;
+      next = 0;
     },
     get silent() {
       return silent;

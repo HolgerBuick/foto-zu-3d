@@ -29,6 +29,15 @@ const NEARBY = 10; // degrees another ring must be nearer to be gone for first
 const AHEAD = 5; // pictures waiting to be looked at: then a rest
 const CAUGHT = 1; // so many may still wait when it goes on
 const POSES = 3; // so often it may be laid down another way
+// What was wrong with a picture. It is looked at later than it was taken, so these say
+// which picture is meant and never sound like advice about the view right now.
+export const WRONG = {
+  missing: ['war der Gegenstand nicht zu sehen', 'Nicht zu sehen'],
+  blurred: ['war alles verwackelt', 'Verwackelt'],
+  cut: ['war er angeschnitten', 'Angeschnitten'],
+  hand: ['war eine Hand zu sehen', 'Hand im Bild'],
+  moved: ['stand er woanders', 'Verschoben'],
+};
 const PATIENCE = 25000; // ms to wait for what the latest pictures show
 
 const mod = (v, n) => ((v % n) + n) % n;
@@ -118,6 +127,11 @@ const QUESTIONS = {
     move: 'round',
   },
   under: { text: 'Soll auch die Unterseite ins Modell?', answers: [['yes', 'Ja'], ['no', 'Nein, fertig']] },
+  retry: {
+    text: 'Die Bilder von unten passen noch nicht zu den anderen. Soll ich es noch einmal versuchen? Am besten klappt es, wenn er auf der Seite liegt.',
+    answers: [['yes', 'Noch einmal versuchen'], ['no', 'Ohne Unterseite fertig']],
+  },
+  side: { text: 'Jetzt darfst du ihn bewegen: Leg ihn auf die Seite, sodass man die Unterseite und auch etwas von den Seiten sieht. Nimm die Hand weg, und tippe auf Weiter.', answers: [['yes', 'Weiter']], move: 'over' },
   turnover: { text: 'Jetzt darfst du ihn bewegen: Stell ihn auf den Kopf oder leg ihn auf die Seite. Nimm die Hand weg, und tippe auf Weiter.', answers: [['yes', 'Weiter']], move: 'over' },
   another: { text: 'Jetzt darfst du ihn bewegen: Leg ihn auf eine andere Seite. Nimm die Hand weg, und tippe auf Weiter.', answers: [['yes', 'Weiter']], move: 'over' },
 };
@@ -171,6 +185,7 @@ export function createDirector({ now: start = 0 } = {}) {
   let waiting = 0; // since when the latest pictures are waited for
   let from = null; // heading when they last got on
   let resting = false; // too far ahead of what has been looked at
+  let spoiled = 0; // pictures found to be of no use during a rest
   let paused = false; // people want to put the phone down
   // The camera points elsewhere: 'view' if it looks like that, 'look' if the recognition
   // says so; then only that can say it is back.
@@ -211,6 +226,13 @@ export function createDirector({ now: start = 0 } = {}) {
     half = stuck = resting = false;
     moved = current?.now ?? start;
     say(text, { urgent: true, again: 0 });
+  };
+
+  // Said with "it goes on": what the rest has shown.
+  const found = () => {
+    const n = spoiled;
+    spoiled = 0;
+    return !n ? '' : n === 1 ? ' Eins der angeschauten Bilder war unbrauchbar, das mache ich noch einmal.' : ` ${n} der angeschauten Bilder waren unbrauchbar, die mache ich noch einmal.`;
   };
 
   // ---------- Cells ----------
@@ -339,6 +361,7 @@ export function createDirector({ now: start = 0 } = {}) {
       if (!asked.has('under') && patterned()) return ask('under');
     } else {
       if (!ready()) return;
+      if (lying < POSES && !fits(mark) && !asked.has('retry')) return ask('retry');
       if (lying < POSES && fits(mark) && !asked.has(`more${lying}`)) {
         asked.add(`more${lying}`);
         return ask('more');
@@ -466,7 +489,7 @@ export function createDirector({ now: start = 0 } = {}) {
       // Nothing is taken yet: the camera has to come back first.
       resting = false;
       moved = lastShot = now;
-      return say(ON, { urgent: true, again: 0 });
+      return say(ON + found(), { urgent: true, again: 0 });
     }
     const main = stage.name === 'ring';
     // The first picture says where this round begins.
@@ -665,7 +688,7 @@ export function createDirector({ now: start = 0 } = {}) {
         return;
       }
       if (mode === 'walk' && !hand && !missing) strayed(null, where);
-      if (mode === 'ask' && ['turnover', 'another'].includes(question)) {
+      if (mode === 'ask' && ['turnover', 'another', 'side'].includes(question)) {
         // The hand came and went: it is done.
         if (hand) good = -1;
         else if (good === -1 && !missing) this.answer('yes');
@@ -698,7 +721,10 @@ export function createDirector({ now: start = 0 } = {}) {
       const shot = shots.get(id);
       if (!shot || shot.ok === false) return;
       Object.assign(shot, { light: bright, inner });
-      reached({ missing, cut, size });
+      // Looked at during a rest, or after others were taken: the view now is another.
+      const resolved = resting || mode === 'wait' || paused;
+      const latest = !resolved && id === count;
+      if (latest) reached({ missing, cut, size });
       if (hand) seenHand++;
       else seenHand = 0;
       const usual = all().filter((s) => s.ok && s.crisp).slice(-8).map((s) => s.crisp);
@@ -710,23 +736,20 @@ export function createDirector({ now: start = 0 } = {}) {
         if (mode === 'done' || mode === 'ask') return;
         // Once may be a mistake of the recognition.
         misses = why === 'missing' ? misses + 1 : 0;
-        if ((strange || misses > 1) && ['walk', 'turn'].includes(mode)) return leave('look');
+        // While the camera rests, nobody can point it anywhere.
+        if (!resolved && (strange || misses > 1) && ['walk', 'turn'].includes(mode)) return leave('look');
         // Hands all the time, and the phone stays: people turn the object instead.
         if (why === 'hand' && !grounded && shot.stage?.name === 'ring' && seenHand >= 2 && still()) return byView(true);
-        const text = {
-          missing: 'Der Gegenstand war nicht im Bild. Halte ihn in die Mitte.',
-          blurred: 'Das war verwackelt. Bitte langsamer.',
-          cut: 'Er war angeschnitten. Geh etwas weiter weg.',
-          hand: 'Da war eine Hand im Bild. Bitte wegnehmen.',
-        }[why];
-        say(text, { urgent: true });
+        // Said together when it goes on.
+        if (resolved) spoiled++;
+        else say(`Auf ${latest ? 'dem letzten Bild' : 'einem Bild von vorhin'} ${WRONG[why][0]}. Ich mache es noch einmal.`, { urgent: true });
         return;
       }
       shot.ok = true;
       misses = 0;
       if (shot.mark === mark && !hand && strayed(id, where)) return;
-      if (small) say('Geh ruhig etwas näher heran.', { again: 20000 });
-      if (bright < DARK) say('Es ist recht dunkel. Mehr Licht würde helfen.', { again: 60000 });
+      if (small && latest) say('Geh ruhig etwas näher heran.', { again: 20000 });
+      if (bright < DARK && !resolved) say('Es ist recht dunkel. Mehr Licht würde helfen.', { again: 60000 });
       // Taken again because of the light: keep the better one.
       const old = shot.stage?.name === 'light' && light?.get(shot.cell);
       if (!old) return;
@@ -784,6 +807,7 @@ export function createDirector({ now: start = 0 } = {}) {
         return enter(stage, `${yes ? 'Danke.' : 'Gut, er bleibt so.'} Jetzt bitte nicht mehr bewegen. Es geht weiter.`);
       }
       if (name === 'more') return yes ? ask('another') : finish();
+      if (name === 'retry') return yes ? ask('side') : finish();
       if (name === 'how') return yes ? byView(true) : enter(stage);
       if (name === 'pattern' && yes) {
         restart('Gut.');
@@ -804,7 +828,7 @@ export function createDirector({ now: start = 0 } = {}) {
         good = 0;
         return ask('turnover');
       }
-      if (name === 'turnover' || name === 'another') {
+      if (name === 'turnover' || name === 'another' || name === 'side') {
         lying++;
         shifted();
         zero = null;
@@ -840,7 +864,7 @@ export function createDirector({ now: start = 0 } = {}) {
       // Whatever was said last, perhaps during the pause, still holds.
       if (resting && unseen() <= CAUGHT) resting = false;
       const on = ['walk', 'turn'].includes(mode) && !resting;
-      say(on ? ON : resting || mode === 'wait' ? REST : spoken.text, { urgent: true, again: 0 });
+      say(on ? ON + found() : resting || mode === 'wait' ? REST : spoken.text, { urgent: true, again: 0 });
     },
     get paused() {
       return paused;
@@ -849,6 +873,8 @@ export function createDirector({ now: start = 0 } = {}) {
       return ['walk', 'turn'].includes(mode) ? away : null;
     },
     finish,
+    // Why a picture is of no use, or undefined.
+    why: (id) => shots.get(id)?.why,
     heed() {
       const list = news;
       news = [];

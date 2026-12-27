@@ -128,6 +128,10 @@
   <dialog id="making" aria-labelledby="makingTitle">
     <h2 id="makingTitle"></h2>
     <p id="outcome" role="status"></p>
+    <figure class="busy">
+      <canvas id="sight" width="480" height="320" role="img" hidden></canvas>
+      <figcaption id="sightNote" class="quiet"></figcaption>
+    </figure>
     <div class="busy">
       <p id="phase" role="status"></p>
       <progress id="progress" max="1" aria-label="Fortschritt"></progress>
@@ -148,7 +152,8 @@
     <div id="flash"></div>
     <canvas id="map" width="900" height="900" role="img"></canvas>
     <p id="touch" role="status" hidden></p>
-    <div id="rest" hidden><b>Pause</b><span></span></div>
+    <div id="rest" hidden><b>Pause</b><figure hidden><canvas></canvas><figcaption></figcaption></figure><span></span></div>
+    <figure id="culprit" hidden><canvas></canvas><figcaption></figcaption></figure>
     <canvas id="shape" hidden></canvas>
     <div class="panel">
       <div id="ring" role="img" aria-label="Fortschritt"><span id="ringText"></span></div>

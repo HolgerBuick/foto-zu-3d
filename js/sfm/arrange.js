@@ -259,7 +259,7 @@ export async function arrange(rounds, options, progress, crew) {
     const say = (step, from, to) => (f) => (whole ? progress('around', from + (to - from) * f) : progress(step, f));
     const [search, check, place] = [say('spots', 0, 0.25), say('compare', 0.25, 0.4), say('places', 0.4, 1)];
     search(0);
-    const jobs = useful.map((p) => ({ width: p.width, height: p.height, whole, ...(whole ? { rgba: p.rgba } : { box: p.box, clear: p.clear, tex: p.tex }) }));
+    const jobs = useful.map((p) => ({ number: p.number, width: p.width, height: p.height, whole, ...(whole ? { rgba: p.rgba } : { box: p.box, clear: p.clear, tex: p.tex }) }));
     const spots = await crew.run('spots', jobs, search);
     const link = async (list, pairs, tell) => {
       const slim = list.map(({ x, y, codes, bits, focal, cx, cy }) => ({ x, y, codes, bits, focal, cx, cy }));
@@ -387,6 +387,7 @@ export async function arrange(rounds, options, progress, crew) {
           }
         } else if (table) place = turned(place, table);
       }
+      if (place) crew.cameras?.(place.views.map((v) => v.eye));
       const result = place && scene(useful, photos.length, { ...found, whole, standing }, place);
       clues.placed = Math.max(clues.placed, found.placed);
       const spread = result?.report.spread ?? 0;

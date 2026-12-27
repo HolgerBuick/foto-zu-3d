@@ -66,10 +66,15 @@ video { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
 #hint { margin: 0; font-size: 1.05rem; }
 #links { margin: 0; padding: 0.4rem 0.7rem; border-radius: 0.6rem; background: #14532d; color: #fff; font-size: 0.95rem; }
 #links[data-state=poor] { background: #92400e; }
-#capture:not(.guided) :is(#map, #mute, #tone, #skip, #pause, #touch, #shape, #rest), #capture.guided :is(#ring, #auto, #undo, #shoot, .two, #paceField, #target) { display: none; }
+#capture:not(.guided) :is(#culprit, #map, #mute, #tone, #skip, #pause, #touch, #shape, #rest), #capture.guided :is(#ring, #auto, #undo, #shoot, .two, #paceField, #target) { display: none; }
 #map { position: absolute; left: 50%; top: calc((100dvh - var(--panel, 14rem)) / 2); width: min(104vw, 100dvh - var(--panel, 14rem) - 1rem); aspect-ratio: 1; transform: translate(-50%, -50%); opacity: .88; pointer-events: none; }
 #rest { position: absolute; inset: 0 0 var(--panel, 14rem); display: grid; place-content: center; gap: .4rem; padding: 1rem; text-align: center; font-size: 1.15rem; background: #0b1020c8; }
 #rest b { font-size: 2.6rem; }
+#rest figure, #culprit { margin: 0; justify-self: center; text-align: center; }
+#rest canvas { max-width: 60vw; max-height: 30dvh; border-radius: .6rem; }
+#rest figcaption { font-size: .95rem; }
+#culprit { position: absolute; z-index: 1; left: .6rem; top: calc(3.4rem + env(safe-area-inset-top)); padding: .3rem; border-radius: .7rem; background: #92400ee6; font-size: .85rem; }
+#culprit canvas { display: block; max-width: 7rem; max-height: 9rem; border-radius: .5rem; }
 #touch { position: absolute; z-index: 1; left: .6rem; top: calc(.6rem + env(safe-area-inset-top)); margin: 0; max-width: calc(100vw - 9rem); padding: .45rem .8rem; border-radius: 2rem; font-weight: 700; background: #14532de6; color: white; }
 #touch[data-state=still] { background: #7f1d1de6; }
 #touch[data-state=back] { background: #b45309; }
@@ -96,6 +101,8 @@ video { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
 #making[data-state=good] h2::before { content: '✓ '; color: #15803d; }
 #making[data-state=poor] h2::before { content: '! '; color: #b45309; }
 #making[data-state=none] h2::before { content: '✗ '; color: #dc2626; }
+#making figure { margin: 0 0 .8rem; text-align: center; }
+#sight { display: block; width: 100%; max-height: 34dvh; object-fit: contain; border-radius: .8rem; background: #0b1020; }
 #phase { margin: 0; font-weight: 600; }
 #progress { height: 1rem; }
 #left { margin: 0 0 .8rem; font-variant-numeric: tabular-nums; color: var(--quiet); }

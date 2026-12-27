@@ -314,7 +314,8 @@ $('preview').onclick = (event) => {
 
 // All outlines of a round. A photo whose object is suddenly far larger or smaller
 // than in the photos next to it was misread: look again at the usual place.
-async function outlines(r, tell) {
+// found(i, photo, mask) is shown each outline as soon as it is there.
+async function outlines(r, tell, found = () => {}) {
   const n = r.photos.length;
   const masks = [];
   let blind = false;
@@ -333,6 +334,7 @@ async function outlines(r, tell) {
       if (blind && r.kind !== 'plate' && !r.background) throw new Error('Die Objekterkennung ließ sich nicht laden oder ist stecken geblieben. Deine Fotos sind noch da. Prüfe die Internetverbindung, schließe andere Apps und tippe dann noch einmal auf „3D-Modell erstellen“.');
     }
     masks.push(mask(photo, r));
+    found(i, photo, masks[i]);
   }
   if (r.kind !== 'plate') spreadHands(r.photos, masks);
   if (!smart(r) || !standing(r, masks)) return masks;
@@ -874,7 +876,7 @@ function accompany(r) {
   const fov = Number($('zoom').value);
   const own = startGuide({
     video: $('video'),
-    ui: { text: $('hint'), map: $('map'), touch: $('touch'), answers: $('answers'), skip: $('skip'), pause: $('pause'), shape: $('shape'), rest: $('rest') },
+    ui: { text: $('hint'), map: $('map'), touch: $('touch'), answers: $('answers'), skip: $('skip'), pause: $('pause'), shape: $('shape'), rest: $('rest'), culprit: $('culprit') },
     fov,
     compass: () => ({ heading, tilt }),
     async take(marks) {
@@ -1032,6 +1034,7 @@ function compute(input, options, answer) {
     worker.onmessage = ({ data }) => {
       if (data.question) answer(data.question).then((found) => worker.postMessage({ answer: found }), (error) => worker.postMessage({ failed: error.message }));
       else if (data.step) making.tell(data.step, data.part);
+      else if (data.look) making.look(data.look);
       else if (data.model) finish(resolve, data.model);
       else finish(reject, Object.assign(new Error(data.own ? data.error : broken(data.error)), { clues: data.clues }));
     };
@@ -1151,7 +1154,7 @@ async function build(count, resumed = false) {
       const masks = await unless(outlines(r, (i) => {
         if (stopped) throw new Stopped();
         making.tell('find', (0.9 * (first + i - 1)) / total, `Foto ${first + i} von ${total}`);
-      }));
+      }, (i, photo, m) => making.found(first + i, photo, m)));
       // Where the empty underlay was recognised, it is not in the outline. Are there enough
       // of those, they judge the others.
       const clean = r.photos.filter((p) => p.bare).length;

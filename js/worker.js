@@ -1,5 +1,6 @@
 import { makeCrew } from './crew.js';
 import { notebook, remembering } from './notes.js';
+import { showing } from './peek.js';
 import { reconstruct, work } from './reconstruct.js';
 import { withChip } from './sfm/gpu.js';
 
@@ -49,7 +50,7 @@ self.onmessage = async ({ data: { name, job, shared, rounds, options, answer, fa
     crew = makeCrew(work, spawn, options.helpers);
     const quick = withChip(crew, (found) => (chip = found));
     const recall = notebook();
-    const model = await reconstruct(rounds, options.again ? { ...options, again: again(recall) } : options, (step, part) => self.postMessage({ step, part }), remembering(quick, recall));
+    const model = await reconstruct(rounds, options.again ? { ...options, again: again(recall) } : options, (step, part) => self.postMessage({ step, part }), showing(remembering(quick, recall), (look) => self.postMessage({ look })));
     quick.close();
     if (chip) model.report.chip = chip;
     self.postMessage({ model }, [

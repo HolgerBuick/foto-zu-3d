@@ -157,7 +157,10 @@ const show = (name, log) => console.log(`${name}: ${log.kept.length} pictures of
   assert.ok(log.stages.includes('under') && log.kept.filter((s) => s.lying === 1).length >= 14);
   const odd = play({ answers: { Unterseite: 'yes', bewegen: 'yes' }, joined: false });
   assert.equal(odd.kept.filter((s) => s.lying === 1).length, 0);
-  assert.ok(heard(odd, 'passt leider nicht'));
+  assert.ok(heard(odd, 'passt leider nicht') && odd.asked.filter((t) => t.includes('noch einmal versuchen')).length === 1);
+  // Another try is offered, and it lies another way once more.
+  const again = play({ answers: { Unterseite: 'yes', bewegen: 'yes', 'noch einmal versuchen': 'yes' }, joined: false });
+  assert.deepEqual([...new Set(again.shots.map((s) => s.lying))], [0, 1, 2]);
   const twice = play({ answers: { Unterseite: 'yes', bewegen: 'yes', 'anderen Lage': 'yes' } });
   show('three ways', twice);
   assert.deepEqual([...new Set(twice.kept.map((s) => s.lying))], [0, 1, 2, 3]);
@@ -294,5 +297,13 @@ const seenAt = (x, y, { heading }) => {
   assert.ok(log.done && !log.shots.some((s) => s.at >= 16000 && s.at < 50000));
   assert.ok(!at.some(([t]) => t > 16.1 && t < 49.9) && at.some(([t, s]) => t >= 49.9 && t < 53 && s.includes('Weiter geht es')));
   assert.ok(log.views.filter((v) => v.paused).every((v) => v.rest !== null && v.question === null));
+}
+{
+  // Looked at during a rest: nothing sounds like advice about the view now.
+  let n = 0;
+  const log = play({ answers: { leer: 'yes' }, each: 2500, stand: (s) => seenAt(0, 0, s), photo: () => (++n % 6 === 3 ? { cut: true } : {}) });
+  show('slow and cut', log);
+  assert.ok(log.done && log.said.some((s) => /unbrauchbar/.test(s)));
+  assert.ok(!log.said.some((s) => /Geh etwas weiter weg\.|Bitte langsamer|Halte ihn in die Mitte/.test(s)));
 }
 console.log('ok');

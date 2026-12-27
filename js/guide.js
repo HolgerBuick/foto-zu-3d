@@ -3,11 +3,12 @@
 // pictures were taken is found in sfm/early.js; this connects them with camera, voice
 // and display.
 import { beep } from './capture.js';
-import { createDirector } from './director.js';
+import { createDirector, WRONG } from './director.js';
 import { difference, glance } from './frames.js';
 import { createMemory, impression } from './memory.js';
 import { cue, drawRose } from './rose.js';
 import { boundingBox } from './segment.js';
+import { cutout } from './show.js';
 import { createTuner } from './tuner.js';
 import { voice } from './voice.js';
 
@@ -180,7 +181,7 @@ async function createPreview(canvas) {
   };
 }
 
-// ui: { text, map, touch, answers, skip, pause, shape, rest }, elements; fov: picture angle, degrees.
+// ui: { text, map, touch, answers, skip, pause, shape, rest, culprit }, elements; fov: picture angle, degrees.
 // compass(): { heading, tilt } now, degrees or null.
 // take({ lying, lined }): takes a picture and keeps it, returns a promise for it.
 // glimpse(): a picture that is not kept. look(photo): finds the object, returns a promise
@@ -205,6 +206,7 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
   let resting = false; // the camera picture stands still, so that all power goes into the calculation
   let ready = true; // the camera shows what is there now
   const tuner = createTuner();
+  let shown = 0; // timer that takes the picture of no use away again
   const memory = createMemory();
   let seen = null; // what the camera shows now: glance() with { view }, see memory.js
   let touch; // what was last said about moving it
@@ -314,6 +316,8 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
     if (now === resting) return;
     resting = now;
     ui.rest.hidden = !now;
+    ui.rest.querySelector('figure').hidden = true;
+    ui.culprit.hidden = true;
     ui.map.hidden = now;
     preview?.then((p) => p.rest(now)).catch(() => {});
     if (finished) return;
@@ -328,6 +332,22 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
     if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(fresh);
     else setTimeout(fresh, 500);
     video.play().catch((error) => console.warn(error));
+  }
+
+  // The picture that was just looked at, so that it is clear which one is talked about:
+  // during a rest each of them, otherwise only one that is of no use.
+  function picture(photo, mask, why) {
+    const figure = resting ? ui.rest.querySelector('figure') : why ? ui.culprit : null;
+    if (!figure) return;
+    const small = cutout(photo, mask);
+    const canvas = figure.querySelector('canvas');
+    [canvas.width, canvas.height] = [small.width, small.height];
+    canvas.getContext('2d').drawImage(small, 0, 0);
+    figure.querySelector('figcaption').textContent = why ? `${WRONG[why][1]}: mache ich neu` : resting ? 'Dieses Bild passt' : '';
+    figure.hidden = false;
+    if (figure !== ui.culprit) return;
+    clearTimeout(shown);
+    shown = setTimeout(() => (ui.culprit.hidden = true), 4500);
   }
 
   // May it be moved? To be seen and to be heard, whenever that changes.
@@ -375,6 +395,7 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
       const thing = found.missing ? null : memory.thing(photo, mask);
       found.strange = thing !== null && memory.strange(view, thing);
       director.judged(id, found);
+      picture(photo, mask, director.why(id));
       if (thing && photos.get(id) === photo && !found.strange && !found.cut) memory.add(view, thing);
       const { width, height, hand, rgba } = photo;
       if (photos.get(id) === photo && !found.missing) {
@@ -468,10 +489,11 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
     stop() {
       over = true;
       clearTimeout(timer);
+      clearTimeout(shown);
       numbers.stop();
       tuner.stop();
       preview?.then((p) => p.stop()).catch(() => {});
-      ui.answers.hidden = ui.shape.hidden = ui.touch.hidden = ui.rest.hidden = true;
+      ui.answers.hidden = ui.shape.hidden = ui.touch.hidden = ui.rest.hidden = ui.culprit.hidden = true;
       ui.map.hidden = false;
       if (!finished) voice.quiet();
     },

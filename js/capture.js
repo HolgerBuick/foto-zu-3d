@@ -63,7 +63,8 @@ export function beep(pitch = 880) {
     const tone = audio.createOscillator();
     const volume = audio.createGain();
     tone.frequency.value = pitch;
-    volume.gain.setValueAtTime(0.2, audio.currentTime);
+    volume.gain.setValueAtTime(0.001, audio.currentTime);
+    volume.gain.exponentialRampToValueAtTime(0.09, audio.currentTime + 0.015);
     volume.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.18);
     tone.connect(volume).connect(audio.destination);
     tone.start();

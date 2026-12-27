@@ -1,5 +1,6 @@
 // The window that shows what is happening while a model is made, and how it ended.
 // It never closes by itself without having said so.
+import { createShow } from './show.js';
 import { duration, plan } from './steps.js';
 
 const $ = (id) => document.getElementById(id);
@@ -9,6 +10,11 @@ let steps = null;
 let timer = 0;
 let stop = null;
 let usual = '';
+let gallery = null; // pictures of the work, see show.js
+const pictures = () => (gallery ??= createShow($('sight'), $('sightNote')));
+
+export const found = (number, photo, mask) => pictures().found(number, photo, mask);
+export const look = (news) => pictures().look(news);
 
 // names, photos: see plan(); note: something to know in advance; stopped: called
 // when the user gives up.
@@ -17,6 +23,7 @@ export function begin(names, photos, note, stopped) {
   steps.tell(names[0], 0);
   localStorage.setItem(STEP, steps.title(steps.current));
   stop = stopped;
+  pictures().end();
   $('makingTitle').textContent = 'Dein 3D-Modell wird erstellt';
   $('making').dataset.state = 'busy';
   $('staying').textContent = note;
@@ -49,6 +56,7 @@ export const expect = (names) => steps.expect(names);
 // state: 'good' | 'poor' (there is a model, but not a good one) | 'none'
 export function end(state, title, text) {
   steps.end(state === 'none' ? 'failed' : 'done');
+  pictures().end();
   clearInterval(timer);
   localStorage.removeItem(STEP);
   stop = null;

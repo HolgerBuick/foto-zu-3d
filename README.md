@@ -22,8 +22,9 @@ hinlegen und auf den Knopf tippen; alles Weitere sagt die App, laut und auf dem 
 - Über dem Kamerabild liegt groß und durchsichtig die **Windrose**. Unten bist du, in der Mitte
   steht der Gegenstand. Hell: fehlt noch, gelb: aufgenommen, grün: passt zu den anderen. Pfeile
   zeigen zum nächsten fehlenden Bild, das Handy höher oder tiefer, näher ran oder weiter weg.
-- Ein **Suchton** hilft wie beim Einstellen eines Radiosenders: Weit weg rauscht es, nah am
-  fehlenden Bild wird der Ton klar und hoch. Zittert er, stimmt der Abstand nicht.
+- Ein leiser **Suchton** führt hin: einzelne weiche Klänge, die höher werden und dichter
+  folgen, je näher du dem fehlenden Bild kommst. Ein Doppelklang heißt, dass der Abstand
+  nicht stimmt (abwärts: weiter weg, aufwärts: näher ran).
 - Alle Hinweise meinen das nächstgelegene fehlende Bild. Passt es unterwegs an einer anderen
   Stelle, nimmt sie auch dieses Bild gleich mit.
 - Oben links steht immer, ob du den Gegenstand anfassen darfst: rot **Gegenstand nicht bewegen**, grün, was
@@ -33,7 +34,8 @@ hinlegen und auf den Knopf tippen; alles Weitere sagt die App, laut und auf dem 
   selbst aus und merkt, wann du einmal herum bist.
 - Sie rechnet schon während der Aufnahme mit. Oben rechts wächst eine kleine Vorschau.
 - Kommt das Handy nicht nach, macht sie eine **Pause**: Das Kamerabild steht still, die Windrose
-  verschwindet, und die ganze Kraft geht ins Rechnen. Du darfst das Handy so lange ablegen,
+  verschwindet, und die ganze Kraft geht ins Rechnen. Sie zeigt dabei das Bild, das sie
+  gerade angesehen hat; was unbrauchbar war, sagt sie gesammelt, wenn es weitergeht. Du darfst das Handy so lange ablegen,
   aber lass den Gegenstand stehen. Ein Ton und „Weiter geht es“ sagen, wann es weitergeht.
 - Zeigt das Handy woanders hin oder liegt es auf dem Tisch, macht sie **keine Bilder** und sagt
   das. Sobald der Gegenstand wieder im Bild ist, geht es von selbst weiter. Irrt sie sich, tippe
@@ -47,7 +49,8 @@ hinlegen und auf den Knopf tippen; alles Weitere sagt die App, laut und auf dem 
 - Sie fragt, ob er innen hohl ist. Ist er innen einfarbig, bittet sie um ein Stück Zeitung
   darin: Ohne Muster ist die Tiefe nicht zu sehen. Die Zeitung erscheint nicht im Modell.
 - Hat er genug eigenes Muster, darfst du ihn auf den Kopf stellen, für die Unterseite, und
-  danach noch in weitere Lagen bringen.
+  danach noch in weitere Lagen bringen. Passt die Unterseite nicht zu den anderen
+  Bildern, bietet sie einen zweiten Versuch an.
 - Drehst du ihn lieber in der Hand, merkt sie das (oder fragt nach) und stellt sich darauf ein.
 - Kommst du irgendwo nicht hin: **Auslassen**. Genug: **Fertig**. Ist alles da, rechnet sie
   von selbst zu Ende. **Stimme aus** schaltet nur die Stimme ab,
@@ -145,6 +148,7 @@ Plain JavaScript without a build step. Serve the folder with any web server, e.g
 | `js/guide.js`, `js/director.js`, `js/voice.js` | The talking guide: connects camera, voice and display; what to do next (no display, no camera, testable); speaking |
 | `js/memory.js` | Does the camera point at the thing at all? Told from colours and pattern, before every picture |
 | `js/rose.js`, `js/tuner.js` | The compass over the camera picture; the sound that leads to the next picture |
+| `js/show.js`, `js/peek.js` | Pictures of the work while photos are looked at and the model is made |
 | `js/underlay.js`, `js/sfm/underlay.js`, `js/stand.js` | What the empty underlay looks like and where it shows in later pictures; where the thing stands on it, and whether it was moved |
 | `js/sfm/early.js` | Calculates along while the guide takes pictures: from where was each taken? The final calculation goes on from there |
 | `js/report.js` | One picture of all photos and what was recognised, to find out what went wrong |
