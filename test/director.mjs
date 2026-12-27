@@ -7,7 +7,7 @@ const mod = (v) => ((v % 360) + 360) % 360;
 
 // person: { answers: { question part: key }, speed: degrees per second, sensor, ... }
 // photo(shot): what is seen on a picture; walk(view, state): moves the phone
-function play({ answers = {}, speed = 25, sensor = true, delay = 1500, each = 0, lag = 3, photo = () => ({}), place = () => true, plain = false, joined = true, hand = () => false, stop = 600, drift = 0, move = null, skip = false, ground = () => ({ spots: 700, fits: true }), stand = () => null }) {
+function play({ answers = {}, speed = 25, sensor = true, delay = 1500, each = 0, lag = 3, photo = () => ({}), place = () => true, plain = false, joined = true, hand = () => false, stop = 600, drift = 0, move = null, skip = false, ground = () => ({ spots: 700, fits: true }), stand = () => null, sees = () => ({}), during = null }) {
   const d = createDirector({ now: 0 });
   d.greet();
   const log = { said: [], shots: [], dropped: new Set(), asked: [], events: [], stages: [], views: [], ways: [], empties: 0 };
@@ -56,7 +56,8 @@ function play({ answers = {}, speed = 25, sensor = true, delay = 1500, each = 0,
       state.tilt += Math.max(-2, Math.min(2, view.stage === 'ring' && state.tilt < view.to.high ? 0 : aim - state.tilt));
     }
     const change = move && state.change !== undefined ? state.change : 5;
-    const shot = d.sense({ now, heading: sensor ? mod(state.heading + (drift * now) / 1000) : null, tilt: state.tilt, sharp: 100 + 10 * Math.sin(now), change });
+    during?.(d, now, log);
+    const shot = d.sense({ ...sees(now), now, heading: sensor ? mod(state.heading + (drift * now) / 1000) : null, tilt: state.tilt, sharp: 100 + 10 * Math.sin(now), change });
     if (shot?.empty) {
       log.empties = shot.empty;
       log.shown = now;
@@ -72,7 +73,7 @@ function play({ answers = {}, speed = 25, sensor = true, delay = 1500, each = 0,
     if (['look', 'ask'].includes(d.mode) || (now / 80) % 9 === 0) {
       if (now - glimpse > 700) {
         glimpse = now;
-        d.glimpsed({ hand: hand(now, state), light: 140, stand: stand(state, now, log) });
+        d.glimpsed({ hand: hand(now, state), light: 140, missing: sees(now).known === false, stand: stand(state, now, log) });
       }
     }
     while (later[0]?.at <= now) {
@@ -267,5 +268,31 @@ const seenAt = (x, y, { heading }) => {
   }, skip: true, stop: 60 });
   show('elsewhere', log);
   assert.ok(log.shots.filter((s) => s.tilt === 56).length >= 11);
+}
+{
+  // The phone is put down for a while, or points elsewhere, at the same angle as before.
+  const down = (now) => now > 12000 && now < 32000;
+  const log = play({ sees: (now) => ({ known: !down(now), blank: down(now) }) });
+  show('put down', log);
+  assert.ok(log.done && !log.shots.some((s) => down(s.at)), 'no pictures of something else');
+  assert.equal(log.said.filter((s) => s.includes('Ich sehe den Gegenstand nicht')).length, 1);
+  assert.ok(heard(log, 'sehe ihn wieder') && !heard(log, 'Auslassen') && largestGap(ring(log)) < 27);
+  assert.ok(log.views.filter((v) => v.away).every((v) => v.off === null && v.question.answers[0][0] === 'here'));
+}
+{
+  // Only the recognition notices; and it looks strange although it is there: a tap helps.
+  let there = false;
+  const log = play({ photo: (s) => ({ strange: s.id === 10 }), sees: (now) => ({ known: now > 15000 && !there ? false : undefined }), during: (d, now) => now > 25000 && d.away && (there = true) && d.answer('here') });
+  show('strange', log);
+  assert.ok(log.done && log.dropped.has(10) && log.events.some((e) => e.trust));
+}
+{
+  // Pause: nothing is taken or said until people go on.
+  const log = play({ answers: { leer: 'yes' }, each: 1500, during: (d, now) => [16000, 50000].includes(now) && d.pause(now === 16000) });
+  show('pause', log);
+  const at = log.said.map((s) => [parseFloat(s), s]);
+  assert.ok(log.done && !log.shots.some((s) => s.at >= 16000 && s.at < 50000));
+  assert.ok(!at.some(([t]) => t > 16.1 && t < 49.9) && at.some(([t, s]) => t >= 49.9 && t < 53 && s.includes('Weiter geht es')));
+  assert.ok(log.views.filter((v) => v.paused).every((v) => v.rest !== null && v.question === null));
 }
 console.log('ok');

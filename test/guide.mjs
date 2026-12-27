@@ -1,9 +1,11 @@
 // The talking guide from the first tap to the finished model, with a simulated person who
 // does what the display says: walks to where the arrow points, answers the questions, lays
 // newspaper into the cup and turns it upside down.
-// Usage: node test/guide.mjs mug|plain|hand|towel [folder for pictures]; hand: the thing is
+// Usage: node test/guide.mjs mug|plain|hand|towel|away [folder for pictures] [photos]; photos: ends
+// before the model is made; hand: the thing is
 // turned in front of a resting background; towel: the empty towel is shown
 // first, and after a while the thing is pushed aside and put back;
+// away: the phone points elsewhere for a while, lies on the table, and there is a pause;
 // hand: (the hand itself is not drawn, so the app has to ask)
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -20,7 +22,9 @@ try {
   await page.evaluate(async (way) => {
     const { world } = await import('./test/world.js');
     const w = world({ plain: way === 'plain', towel: way === 'towel', width: 720, height: 960 });
-    const me = { around: 20, height: 12, turn: 0, said: [], asked: [], dropped: 0 };
+    const me = { around: 20, height: 12, turn: 0, said: [], asked: [], dropped: 0, wrong: {}, trips: [], now: null, beeps: 0 };
+    // Every picture lights the screen up.
+    new MutationObserver(() => me.beeps += document.getElementById('flash').classList.contains('on')).observe(document.getElementById('flash'), { attributes: true });
     window.me = me;
     // The empty underlay first; with `hand` there is none.
     w.thing.visible = way === 'hand';
@@ -45,7 +49,21 @@ try {
       const t = Math.min(0.3, (now - last) / 1000);
       last = now;
       const view = JSON.parse(document.getElementById('map').dataset.view ?? '{}');
-      if (way === 'hand') w.thing.rotation.set(0.5 * Math.sin(me.turn / 90), (me.turn += 14 * t) / 57.3, 0);
+      if (way === 'away' && view.mode === 'walk' && !me.now && me.trips.length < 3 && view.taken >= 7 * (me.trips.length + 1) && view.rest === null) {
+        me.now = { kind: ['beside', 'down', 'pause'][me.trips.length], from: now, shots: null, hints: [] };
+        me.trips.push(me.now);
+        if (me.now.kind === 'pause') document.getElementById('pause').click();
+      }
+      if (me.now) {
+        const { kind, from, hints } = me.now;
+        if (now - from > 1500) me.now.shots ??= me.beeps;
+        me.now.end = me.beeps;
+        hints.push(kind === 'pause' ? document.getElementById('rest').textContent : document.getElementById('hint').textContent);
+        if (now - from > 9000) {
+          if (kind === 'pause') document.getElementById('pause').click();
+          me.now = null;
+        }
+      } else if (way === 'hand') w.thing.rotation.set(0.5 * Math.sin(me.turn / 90), (me.turn += 14 * t) / 57.3, 0);
       else if (view.to) {
         // The heading is measured the other way round.
         me.around = near(me.around - view.to.by, me.around, 14 * t);
@@ -58,12 +76,25 @@ try {
         w.thing.position.x += 0.09;
         pushed = 1;
       }
-      w.look({ around: me.around, height: me.height });
+      if (me.now?.kind === 'down') {
+        me.dark ??= w.thing.parent.children.filter((o) => o.visible);
+        for (const o of me.dark) o.visible = false;
+        me.back ??= w.thing.parent.background;
+        w.thing.parent.background = null;
+      } else if (me.dark) {
+        for (const o of me.dark) o.visible = true;
+        w.thing.parent.background = me.back;
+        me.dark = null;
+      }
+      // The camera is closed: drawing on would only keep the graphics from everything else.
+      if (view.mode === 'done' && !document.getElementById('capture').open) return;
+      w.look({ around: me.around, height: me.height, away: me.now?.kind === 'beside' });
       // The hand of someone who stands there and shivers a little.
       const alpha = ((me.around + 0.4 * Math.sin(now / 90)) % 360 + 360) % 360;
       window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', way === 'hand' ? { alpha: 10, beta: 65, gamma: 0 } : { alpha, beta: 90 - me.height, gamma: 0 }));
       const question = view.question?.text;
-      if (question && question !== me.question) {
+      if (view.away && !me.now) me.wrong[`${view.taken} ${view.away}`] = (me.wrong[`${view.taken} ${view.away}`] ?? 0) + 1;
+      if (question && !view.away && question !== me.question) {
         me.question = question;
         me.asked.push(question);
         const yes = way === 'hand' ? /hohl|Drehst/.test(question) : way === 'plain' ? /leer|hohl|einfarbig|heraus/.test(question) : /leer|hohl|einfarbig|heraus|Unterseite|Kopf/.test(question);
@@ -97,7 +128,7 @@ try {
   await page.waitForSelector('#making[open]', { timeout: 480000 });
   clearInterval(looks);
   console.log(`all pictures after ${gone()} s`);
-  const recorded = await page.evaluate(() => ({ said: me.said, asked: me.asked, way: me.way?.at(-1), rests: me.rests, thumbs: document.querySelectorAll('#thumbs img').length, hollow: document.getElementById('hollow').value }));
+  const recorded = await page.evaluate(() => ({ said: me.said, asked: me.asked, way: me.way?.at(-1), wrong: me.wrong, trips: me.trips.map(({ kind, shots, end, hints }) => ({ kind, shots, end, hint: hints.at(-5) })), rests: me.rests, thumbs: document.querySelectorAll('#thumbs img').length, hollow: document.getElementById('hollow').value }));
   console.log(recorded);
   if (folder) {
     // To try the calculation again with exactly these pictures.
@@ -114,6 +145,14 @@ try {
     });
     await writeFile(`${folder}/${way}.json`, JSON.stringify(work));
   }
+  if (way === 'away') {
+    assert.deepEqual(recorded.trips.map((t) => t.kind), ['beside', 'down', 'pause']);
+    for (const { kind, shots, end, hint } of recorded.trips) {
+      assert.equal(end, shots, `${kind}: no pictures meanwhile`);
+      assert.match(hint, kind === 'pause' ? /Handy darfst du ablegen/ : /sehe den Gegenstand nicht/);
+    }
+  }
+  if (process.argv[4]) process.exit(console.log('ok'));
   let phase = '';
   const steps = setInterval(async () => {
     const now = await page.textContent('#phase').catch(() => phase);

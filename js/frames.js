@@ -18,7 +18,7 @@ export function glance(image, w, h) {
       sharp += (4 * grey[i] - grey[i - 1] - grey[i + 1] - grey[i - width] - grey[i + width]) ** 2;
     }
   }
-  return { grey, sharp, width, height };
+  return { grey, sharp, width, height, rgba: data };
 }
 
 // How much two of them differ, 0..255.

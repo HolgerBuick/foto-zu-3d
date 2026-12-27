@@ -141,6 +141,12 @@ bekannten Kameras angehängt. `director.js` entscheidet daraus, was als Nächste
   (`refocus` in `sfm/outlines.js`).
 - Warten fünf Bilder auf die Erkennung, macht `director.js` eine Pause, bis höchstens eins übrig
   ist. `guide.js` hält so lange das Kamerabild, die Windrose und die Vorschau an.
+- Zeigt die Kamera überhaupt auf den Gegenstand? `memory.js` vergleicht vor jeder Aufnahme, wie
+  viel Farbe und Muster die Ansicht mit den bisherigen Bildern gemeinsam hat (0 bis 1), ohne
+  Netz und in unter 1 ms am Rechner. Gemessen an 31 echten Objectron-Videos: unter 0,5 lagen
+  0,5 % der Bilder desselben Videos, aber 91 % der Bilder aus anderen. Den Rest fängt die
+  Erkennung ab: Ist die Unterlage nicht zu finden und hat das Erkannte andere Farben, wird das
+  Bild verworfen. Nicht zu merken ist ein Schwenk auf etwas, das fast gleich aussieht.
 - `stand.js` rechnet aus Umriss und Ebene, wo er steht. Verglichen wird mit Bildern aus fast
   derselben Richtung: Ein Henkel verschiebt nur einen Rand, ein Verrücken beide. Erst zwei Bilder
   hintereinander lösen die Meldung aus. Im Versuch blieb der Wert in Ruhe unter 0,6 und lag nach

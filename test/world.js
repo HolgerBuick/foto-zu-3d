@@ -109,7 +109,7 @@ function folded() {
 }
 
 // towel: it stands on a colourful towel instead of a newspaper; 'folded': on a folded one. plain: a mug without any pattern. Returns { canvas, thing, look({ around, height,
-// far, off }), only(take), lining(on), light(share), flip(on) }; degrees.
+// far, off, away }), only(take), lining(on), light(share), flip(on) }; degrees.
 export function world({ plain = false, towel = false, width = 960, height: tall = 1280 } = {}) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setSize(width, tall, false);
@@ -144,11 +144,13 @@ export function world({ plain = false, towel = false, width = 960, height: tall 
   return {
     canvas: renderer.domElement,
     thing,
-    look({ around, height, far = 0.55, off = 0 }) {
+    look({ around, height, far = 0.55, off = 0, away = false }) {
       const [a, h] = [around * RAD, height * RAD];
       camera.position.set(far * Math.cos(h) * Math.sin(a), 0.1 + far * Math.sin(h), far * Math.cos(h) * Math.cos(a));
       camera.up.set(0, 1, 0);
       camera.lookAt(0, 0.1 + off, 0);
+      // Beside it, on the bare table, held just as before.
+      if (away) camera.position.x += 1.2;
       renderer.render(scene, camera);
       return camera.position.toArray();
     },

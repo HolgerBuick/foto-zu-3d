@@ -874,7 +874,7 @@ function accompany(r) {
   const fov = Number($('zoom').value);
   const own = startGuide({
     video: $('video'),
-    ui: { text: $('hint'), map: $('map'), touch: $('touch'), answers: $('answers'), skip: $('skip'), shape: $('shape'), rest: $('rest') },
+    ui: { text: $('hint'), map: $('map'), touch: $('touch'), answers: $('answers'), skip: $('skip'), pause: $('pause'), shape: $('shape'), rest: $('rest') },
     fov,
     compass: () => ({ heading, tilt }),
     async take(marks) {

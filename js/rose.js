@@ -209,8 +209,8 @@ export function drawRose(canvas, view) {
     c.strokeStyle = c.fillStyle = '#ff6b6b';
     lock(c, side * 0.035);
   }
-  const text = cue(view);
+  const text = view.away ? 'Gegenstand nicht im Bild' : cue(view);
   // Above, where it hides nothing of the thing.
-  if (text) label(c, text, side * -0.45, side * 0.055, reach ? '#ffb39a' : GO);
+  if (text) label(c, text, side * -0.45, side * 0.055, reach || view.away ? '#ffb39a' : GO);
   c.restore();
 }

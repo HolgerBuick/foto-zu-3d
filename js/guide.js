@@ -5,6 +5,7 @@
 import { beep } from './capture.js';
 import { createDirector } from './director.js';
 import { difference, glance } from './frames.js';
+import { createMemory, impression } from './memory.js';
 import { cue, drawRose } from './rose.js';
 import { boundingBox } from './segment.js';
 import { createTuner } from './tuner.js';
@@ -179,7 +180,7 @@ async function createPreview(canvas) {
   };
 }
 
-// ui: { text, map, touch, answers, skip, shape, rest }, elements; fov: picture angle, degrees.
+// ui: { text, map, touch, answers, skip, pause, shape, rest }, elements; fov: picture angle, degrees.
 // compass(): { heading, tilt } now, degrees or null.
 // take({ lying, lined }): takes a picture and keeps it, returns a promise for it.
 // glimpse(): a picture that is not kept. look(photo): finds the object, returns a promise
@@ -204,6 +205,8 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
   let resting = false; // the camera picture stands still, so that all power goes into the calculation
   let ready = true; // the camera shows what is there now
   const tuner = createTuner();
+  const memory = createMemory();
+  let seen = null; // what the camera shows now: glance() with { view }, see memory.js
   let touch; // what was last said about moving it
 
   const numbers = calculator((result) => {
@@ -247,9 +250,15 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
       }
       if ('lying' in wish) lying = wish.lying;
       if ('lined' in wish) lined = wish.lined;
+      if ('lying' in wish || 'lined' in wish) memory.trust();
+      if (wish.trust && seen) {
+        memory.trust();
+        memory.add(seen.view);
+      }
       if ('hollow' in wish) hollow(wish.hollow);
       if (wish.restart) {
         photos.clear();
+        memory.clear();
         numbers.restart();
         restart();
       }
@@ -265,12 +274,15 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
 
   function draw() {
     const view = director.view();
-    rest(finished ? null : view.rest);
+    rest(finished ? null : view.rest, view.paused);
     if (!resting) drawRose(ui.map, view);
     signal(view);
     ui.map.dataset.view = JSON.stringify(view);
     ui.map.setAttribute('aria-label', `${view.taken} Bilder. ${cue(view)}`);
-    ui.skip.hidden = (resting && view.mode === 'walk') || !['walk', 'turn', 'look', 'wait', 'ground', 'learn'].includes(view.mode);
+    ui.pause.textContent = view.paused ? 'Weiter' : 'Pause: Handy ablegen';
+    ui.pause.classList.toggle('primary', view.paused);
+    ui.pause.hidden = finished;
+    ui.skip.hidden = view.paused || (resting && view.mode === 'walk') || !['walk', 'turn', 'look', 'wait', 'ground', 'learn'].includes(view.mode);
     if (asked === view.question) return;
     asked = view.question;
     ui.answers.hidden = !asked;
@@ -288,11 +300,13 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
     }));
   }
 
-  // left: pictures still to be looked at before it goes on, null: no rest.
-  function rest(left) {
+  // left: pictures still to be looked at before it goes on, null: no rest; wanted: by
+  // people, who then say themselves when it goes on.
+  function rest(left, wanted) {
     const now = left !== null;
     if (now) {
-      const text = left > 1 ? `Ich schaue mir noch ${left} Bilder an.` : left ? 'Ich schaue mir noch ein Bild an.' : 'Ich rechne aus, von wo die Bilder sind.';
+      const work = left > 1 ? `Ich schaue mir noch ${left} Bilder an.` : left ? 'Ich schaue mir noch ein Bild an.' : wanted ? 'Tippe auf Weiter, wenn du so weit bist.' : 'Ich rechne aus, von wo die Bilder sind.';
+      const text = `${work} Das Handy darfst du ablegen${touch === 'still' ? ', den Gegenstand bitte nicht bewegen' : ''}.`;
       if (ui.rest.lastElementChild.textContent !== text) ui.rest.lastElementChild.textContent = text;
       // Also after coming back to the app, which starts it.
       if (!video.paused) video.pause();
@@ -328,7 +342,7 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
     touch = state;
     ui.touch.hidden = !state;
     ui.touch.dataset.state = state === 'still' ? 'still' : state === 'back' ? 'back' : 'free';
-    ui.touch.textContent = state === 'still' ? 'Nicht bewegen' : TOUCH[state] ?? '';
+    ui.touch.textContent = state === 'still' ? 'Gegenstand nicht bewegen' : TOUCH[state] ?? '';
   }
 
   // A picture of the empty underlay.
@@ -348,6 +362,7 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
   async function shoot(id) {
     const { mode } = director;
     const mark = { lying, lined };
+    const { view } = seen;
     beep(880);
     looking++;
     try {
@@ -357,7 +372,10 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
       const { mask, stand } = await look(photo);
       if (over || photos.get(id) !== photo) return;
       const found = { ...survey(photo, mask), stand };
+      const thing = found.missing ? null : memory.thing(photo, mask);
+      found.strange = thing !== null && memory.strange(view, thing);
       director.judged(id, found);
+      if (thing && photos.get(id) === photo && !found.strange && !found.cut) memory.add(view, thing);
       const { width, height, hand, rgba } = photo;
       if (photos.get(id) === photo && !found.missing) {
         act();
@@ -374,15 +392,21 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
   }
 
   async function peek(now) {
-    if (glimpsing || looking || now - glimpsed < GLIMPSE) return;
+    if (glimpsing || looking || seen.view.blank || now - glimpsed < GLIMPSE) return;
     glimpsing = true;
+    const { view } = seen;
+    const { mode, away } = director;
     try {
       const photo = await glimpse();
       const { mask, stand } = await look(photo);
-      if (over) return;
+      // Since then the phone was turned away, or back: this says nothing about now.
+      if (over || director.away !== away) return;
       const found = survey(photo, mask);
+      found.strange = !found.missing && !['look', 'ask'].includes(mode) && memory.strange(view, memory.thing(photo, mask));
       // Before it begins it should fit in well; later the same holds as for the pictures.
       director.glimpsed({ ...found, stand, cut: director.mode === 'look' ? found.clipped : found.cut });
+      // It has just been found, for the first time or again.
+      if ((mode === 'look' && ['walk', 'turn'].includes(director.mode)) || (away && !director.away && !found.missing && !found.strange)) memory.add(view);
       act();
     } catch (error) {
       console.warn(error);
@@ -407,19 +431,28 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
       if (video.paused) video.play().catch(() => {});
       return;
     }
-    const seen = glance(video, w, h);
-    const wanted = director.sense({ now, ...compass(), sharp: seen.sharp, change: Math.min(255, difference(seen, last)) });
+    seen = glance(video, w, h);
+    seen.view = impression(seen);
+    const wanted = director.sense({
+      now, ...compass(), sharp: seen.sharp, change: Math.min(255, difference(seen, last)), known: memory.knows(seen.view), blank: seen.view.blank,
+    });
     if (wanted?.empty) ground(wanted.empty);
     else if (wanted) {
       last = seen;
       shot = now;
       shoot(wanted.id);
-    } else if (['look', 'ask'].includes(director.mode) || (['walk', 'turn'].includes(director.mode) && now - shot > QUIET)) peek(now);
+    } else if (director.away || ['look', 'ask'].includes(director.mode) || (['walk', 'turn'].includes(director.mode) && now - shot > QUIET)) peek(now);
     act();
   }
 
   ui.skip.onclick = () => {
     director.skip();
+    act();
+  };
+  ui.pause.onclick = () => {
+    beep(660);
+    director.pause(!director.paused);
+    if (director.paused) voice.say((ui.text.textContent = 'Pause. Ich mache keine Bilder, bis du auf Weiter tippst.'), true);
     act();
   };
   director.greet();
