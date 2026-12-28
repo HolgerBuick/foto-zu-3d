@@ -27,7 +27,7 @@ const BLAND = 150; // spots; an underlay with fewer has too little pattern
 const NOTHING = 30; // glimpses without anything on the underlay before asking about it
 const NEARBY = 10; // degrees another ring must be nearer to be gone for first
 const AHEAD = 5; // pictures waiting to be looked at: then a rest
-const CAUGHT = 1; // so many may still wait when it goes on
+const CAUGHT = 0; // so many may still wait when it goes on: none, or the number said would be wrong
 const POSES = 3; // so often it may be laid down another way
 // What was wrong with a picture. It is looked at later than it was taken, so these say
 // which picture is meant and never sound like advice about the view right now.
@@ -910,8 +910,11 @@ export function createDirector({ now: start = 0 } = {}) {
         taken: list.length,
         placed: list.filter((s) => s.placed).length,
         to: to && { ...to, tilt: current.tilt < stage.low ? 1 : current.tilt > stage.high ? -1 : 0, low: stage.low, high: stage.high },
+        // How steeply the camera looks down, degrees.
+        tilt: current?.tilt ?? null,
         here: zero === null || current?.heading == null ? null : relative(current.heading),
-        rings: rings.map((s) => ({ name: s.name, now: s === stage, cells: s.cells.map((c) => ({ angle: c.angle, state: c.shot !== null ? (shots.get(c.shot)?.placed ? 'placed' : 'taken') : c.given ? 'given' : 'open' })) })),
+        // up: how high above the table the ring lies, degrees.
+        rings: rings.map((s) => ({ name: s.name, up: (s.low + s.high) / 2, now: s === stage, cells: s.cells.map((c) => ({ angle: c.angle, state: c.shot !== null ? (shots.get(c.shot)?.placed ? 'placed' : 'taken') : c.given ? 'given' : 'open' })) })),
         share: mode === 'turn' ? Math.min(1, list.length / TURNS) : stage ? 1 - open(stage).length / stage.cells.length : 0,
       };
     },

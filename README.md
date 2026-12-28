@@ -19,8 +19,9 @@ hinlegen und auf den Knopf tippen; alles Weitere sagt die App, laut und auf dem 
 - Zuerst nimmt sie zweimal nur die leere Unterlage auf. So hält sie ein buntes Handtuch
   später nicht für einen Teil des Gegenstands. Danach stellst du ihn darauf. Am besten geht es
   mit etwas Unregelmäßigem wie einer Zeitung; lauter gleiche Punkte oder Karos sind schwieriger.
-- Über dem Kamerabild liegt groß und durchsichtig die **Windrose**. Unten bist du, in der Mitte
-  steht der Gegenstand. Hell: fehlt noch, gelb: aufgenommen, grün: passt zu den anderen. Pfeile
+- Über dem Gegenstand liegt im Kamerabild eine durchsichtige **Halbkugel** mit einem Feld je
+  gewünschtem Bild. Sie dreht und neigt sich mit dem Handy; das Zielkreuz zeigt, welche Seite
+  du gerade ansiehst. Weiß: fehlt noch, gelb: aufgenommen, grün: passt zu den anderen. Pfeile
   zeigen zum nächsten fehlenden Bild, das Handy höher oder tiefer, näher ran oder weiter weg.
 - Ein leiser **Suchton** führt hin: einzelne weiche Klänge, die höher werden und dichter
   folgen, je näher du dem fehlenden Bild kommst. Ein Doppelklang heißt, dass der Abstand
@@ -33,8 +34,8 @@ hinlegen und auf den Knopf tippen; alles Weitere sagt die App, laut und auf dem 
 - Sie sagt, wohin du gehst und wie hoch du das Handy hältst, löst an der richtigen Stelle
   selbst aus und merkt, wann du einmal herum bist.
 - Sie rechnet schon während der Aufnahme mit. Oben rechts wächst eine kleine Vorschau.
-- Kommt das Handy nicht nach, macht sie eine **Pause**: Das Kamerabild steht still, die Windrose
-  verschwindet, und die ganze Kraft geht ins Rechnen. Sie zeigt dabei das Bild, das sie
+- Kommt das Handy nicht nach, macht sie eine **Pause**: Das Kamerabild steht still, die Halbkugel
+  verschwindet, ein Balken zeigt, wie weit sie ist, und die ganze Kraft geht ins Rechnen. Sie zeigt dabei das Bild, das sie
   gerade angesehen hat; was unbrauchbar war, sagt sie gesammelt, wenn es weitergeht. Du darfst das Handy so lange ablegen,
   aber lass den Gegenstand stehen. Ein Ton und „Weiter geht es“ sagen, wann es weitergeht.
 - Zeigt das Handy woanders hin oder liegt es auf dem Tisch, macht sie **keine Bilder** und sagt
@@ -147,7 +148,7 @@ Plain JavaScript without a build step. Serve the folder with any web server, e.g
 | `js/live.js`, `js/sfm/live.js` | While pictures are taken: do they fit together, is there enough pattern |
 | `js/guide.js`, `js/director.js`, `js/voice.js` | The talking guide: connects camera, voice and display; what to do next (no display, no camera, testable); speaking |
 | `js/memory.js` | Does the camera point at the thing at all? Told from colours and pattern, before every picture |
-| `js/rose.js`, `js/tuner.js` | The compass over the camera picture; the sound that leads to the next picture |
+| `js/rose.js`, `js/tuner.js` | The half globe over the object in the camera picture; the sound that leads to the next picture |
 | `js/show.js`, `js/peek.js` | Pictures of the work while photos are looked at and the model is made |
 | `js/underlay.js`, `js/sfm/underlay.js`, `js/stand.js` | What the empty underlay looks like and where it shows in later pictures; where the thing stands on it, and whether it was moved |
 | `js/sfm/early.js` | Calculates along while the guide takes pictures: from where was each taken? The final calculation goes on from there |

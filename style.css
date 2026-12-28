@@ -70,6 +70,7 @@ video { flex: 1; min-height: 0; width: 100%; object-fit: contain; }
 #map { position: absolute; left: 50%; top: calc((100dvh - var(--panel, 14rem)) / 2); width: min(104vw, 100dvh - var(--panel, 14rem) - 1rem); aspect-ratio: 1; transform: translate(-50%, -50%); opacity: .88; pointer-events: none; }
 #rest { position: absolute; inset: 0 0 var(--panel, 14rem); display: grid; place-content: center; gap: .4rem; padding: 1rem; text-align: center; font-size: 1.15rem; background: #0b1020c8; }
 #rest b { font-size: 2.6rem; }
+#rest progress { width: min(70vw, 20rem); height: .9rem; justify-self: center; }
 #rest figure, #culprit { margin: 0; justify-self: center; text-align: center; }
 #rest canvas { max-width: 60vw; max-height: 30dvh; border-radius: .6rem; }
 #rest figcaption { font-size: .95rem; }

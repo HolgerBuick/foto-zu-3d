@@ -210,6 +210,9 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
   const memory = createMemory();
   let seen = null; // what the camera shows now: glance() with { view }, see memory.js
   let touch; // what was last said about moving it
+  let thing = null; // where it was last found in the picture: { x, y, size }, 0..1 of it
+  let dome = null; // where the half globe is drawn, following that smoothly
+  const count = { of: 0, left: 0, since: 0, each: 1500 }; // pictures looked at in a rest
 
   const numbers = calculator((result) => {
     if (over) return;
@@ -277,7 +280,7 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
   function draw() {
     const view = director.view();
     rest(finished ? null : view.rest, view.paused);
-    if (!resting) drawRose(ui.map, view);
+    if (!resting) drawRose(ui.map, view, globePlace());
     signal(view);
     ui.map.dataset.view = JSON.stringify(view);
     ui.map.setAttribute('aria-label', `${view.taken} Bilder. ${cue(view)}`);
@@ -302,11 +305,55 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
     }));
   }
 
+  // Where the object was found, for the half globe over it.
+  function sighted({ width, height }, mask) {
+    const box = boundingBox(mask, width, height);
+    if (!box) return;
+    thing = { x: (box.x0 + box.x1) / 2 / width, y: (box.y0 + box.y1) / 2 / height, size: Math.max(box.x1 - box.x0, box.y1 - box.y0) / Math.max(width, height) };
+  }
+
+  // Place and size of the half globe in the compass canvas, measured from its middle.
+  function globePlace() {
+    const { videoWidth: w, videoHeight: h } = video;
+    const [map, view] = [ui.map.getBoundingClientRect(), video.getBoundingClientRect()];
+    if (!w || !map.width) return undefined;
+    const scale = Math.min(view.width / w, view.height / h); // the picture is shown whole
+    const unit = ui.map.width / map.width;
+    const found = thing ?? { x: 0.5, y: 0.5, size: 0.4 };
+    const side = ui.map.width;
+    const radius = Math.max(0.22 * side, Math.min(0.42 * side, 0.75 * found.size * Math.max(w, h) * scale * unit));
+    const within = (v) => Math.max(-0.25 * side, Math.min(0.25 * side, v));
+    const want = {
+      x: within((view.left + view.width / 2 + (found.x - 0.5) * w * scale - map.left - map.width / 2) * unit),
+      // Its foot is below the middle of the object.
+      y: within((view.top + view.height / 2 + (found.y - 0.5) * h * scale - map.top - map.height / 2) * unit + 0.25 * radius),
+      radius,
+    };
+    dome = dome ? { x: dome.x + 0.25 * (want.x - dome.x), y: dome.y + 0.25 * (want.y - dome.y), radius: dome.radius + 0.15 * (want.radius - dome.radius) } : want;
+    return dome;
+  }
+
+  // How far the looking has come during a rest; within a picture the bar creeps on.
+  function progress(left, begins) {
+    const now = performance.now();
+    if (begins) Object.assign(count, { of: left, left, since: now });
+    if (left < count.left) {
+      count.each = (now - count.since) / (count.left - left);
+      Object.assign(count, { left, since: now });
+    }
+    count.of = Math.max(count.of, left);
+    const bar = ui.rest.querySelector('progress');
+    // Nothing left to count: the rest is calculating.
+    if (!left) return bar.removeAttribute('value');
+    bar.value = (count.of - left + Math.min(0.9, (now - count.since) / Math.max(300, count.each))) / count.of;
+  }
+
   // left: pictures still to be looked at before it goes on, null: no rest; wanted: by
   // people, who then say themselves when it goes on.
   function rest(left, wanted) {
     const now = left !== null;
     if (now) {
+      progress(left, !resting);
       const work = left > 1 ? `Ich schaue mir noch ${left} Bilder an.` : left ? 'Ich schaue mir noch ein Bild an.' : wanted ? 'Tippe auf Weiter, wenn du so weit bist.' : 'Ich rechne aus, von wo die Bilder sind.';
       const text = `${work} Das Handy darfst du ablegen${touch === 'still' ? ', den Gegenstand bitte nicht bewegen' : ''}.`;
       if (ui.rest.lastElementChild.textContent !== text) ui.rest.lastElementChild.textContent = text;
@@ -392,11 +439,12 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
       const { mask, stand } = await look(photo);
       if (over || photos.get(id) !== photo) return;
       const found = { ...survey(photo, mask), stand };
-      const thing = found.missing ? null : memory.thing(photo, mask);
-      found.strange = thing !== null && memory.strange(view, thing);
+      const sample = found.missing ? null : memory.thing(photo, mask);
+      found.strange = sample !== null && memory.strange(view, sample);
+      if (!found.missing && !found.strange) sighted(photo, mask);
       director.judged(id, found);
       picture(photo, mask, director.why(id));
-      if (thing && photos.get(id) === photo && !found.strange && !found.cut) memory.add(view, thing);
+      if (sample && photos.get(id) === photo && !found.strange && !found.cut) memory.add(view, sample);
       const { width, height, hand, rgba } = photo;
       if (photos.get(id) === photo && !found.missing) {
         act();
@@ -424,6 +472,7 @@ export function startGuide({ video, ui, fov, compass, take, glimpse, look, learn
       if (over || director.away !== away) return;
       const found = survey(photo, mask);
       found.strange = !found.missing && !['look', 'ask'].includes(mode) && memory.strange(view, memory.thing(photo, mask));
+      if (!found.missing && !found.strange) sighted(photo, mask);
       // Before it begins it should fit in well; later the same holds as for the pictures.
       director.glimpsed({ ...found, stand, cut: director.mode === 'look' ? found.clipped : found.cut });
       // It has just been found, for the first time or again.
