@@ -270,8 +270,16 @@ export async function arrange(rounds, options, progress, crew) {
     check(0);
     // Once the object lies another way, its surroundings do not fit any more.
     const together = whole && new Set(useful.map((p) => p.lying ?? 0)).size > 1;
-    const pairs = candidates(seen).filter(([a, b]) => !together || (useful[a].lying ?? 0) === (useful[b].lying ?? 0));
-    const matches = await link(seen, pairs, check);
+    const across = ([a, b]) => together && (useful[a].lying ?? 0) !== (useful[b].lying ?? 0);
+    const pairs = candidates(seen);
+    const matches = await link(seen, pairs.filter((p) => !across(p)), together ? (f) => check(0.7 * f) : check);
+    if (together) {
+      // Between ways of lying only the surroundings count: spots beside the object.
+      const around = seen.map((o, i) => beside(o, useful[i]));
+      const more = await link(around, pairs.filter(across), (f) => check(0.7 + 0.3 * f));
+      for (const m of more) matches.push({ ...m, pairs: m.pairs.map(([i, j]) => [around[m.a].at[i], around[m.b].at[j]]) });
+      matches.sort((a, b) => a.a - b.a || a.b - b.b);
+    }
     place(0);
     clues.spots = Math.max(clues.spots, median(spots.map((o) => o.x.length)));
     clues.linked = Math.max(clues.linked, new Set(matches.flatMap((m) => [m.a, m.b])).size);
@@ -403,6 +411,17 @@ export async function arrange(rounds, options, progress, crew) {
   return { scene: best, clues };
 }
 
+// The spots of a photo that are not on the object; at: their numbers among all.
+function beside(o, { clear, width, height }) {
+  const at = [...o.x.keys()].filter((k) => sample(clear, width, height, o.x[k], o.y[k]) < -3);
+  const part = (list, size) => {
+    const out = new list.constructor(at.length * size);
+    at.forEach((k, i) => out.set(list.subarray(k * size, (k + 1) * size), i * size));
+    return out;
+  };
+  return { ...o, at, x: part(o.x, 1), y: part(o.y, 1), bits: part(o.bits, 4), codes: part(o.codes, 128) };
+}
+
 // Those taken before the object was turned over, if it is known that it was: they tell
 // where up is, and what stands around it.
 function stood(views) {
@@ -509,6 +528,13 @@ function objectPoints(points, photos, views, into) {
 
 // Checks the outlines against each other and finds the space the object takes up.
 function scene(photos, total, { points, error, whole, standing: still, handled }, { views, ball, upright, into, floor }) {
+  // Put together by the surroundings, photos of the object lying another way show it
+  // somewhere else: they say nothing about its shape.
+  let turned = [];
+  if (whole && views.filter((v) => !v.lying).length >= 6) {
+    turned = views.filter((v) => v.lying);
+    views = views.filter((v) => !v.lying);
+  }
   // Not if the surroundings stay with the object, like a cloth it stands on: they
   // look alike from all sides too, and colour alone cannot tell them apart.
   const repaired = whole || still || handled ? 0 : repair(views, ball) + repair(views, ball); // the second time with better neighbours
@@ -548,7 +574,7 @@ function scene(photos, total, { points, error, whole, standing: still, handled }
   // A turned body lacks its handle: not to be held against a cup.
   const fit = body && !handled ? median(body.shadows.map((s) => s.share)) : coverage(views.filter((v) => v.carves), rough) * (1 - Math.max(0, strange - (still ? 0.4 : 0.15)));
 
-  const placed = new Set(views.map((v) => v.number));
+  const placed = new Set([...views, ...turned].map((v) => v.number));
   const eyes = views.map((v) => v.eye);
   // Flat ends are only sought on things that stand: no camera tilted sideways, none
   // looking from below.
@@ -557,6 +583,7 @@ function scene(photos, total, { points, error, whole, standing: still, handled }
   const standing = median(tilts) < 0.12 && first.every(({ eye: e }) => e[1] > space.min[1]);
   return {
     views,
+    turned,
     space,
     floor: body ? undefined : floor,
     body,
@@ -572,7 +599,7 @@ function scene(photos, total, { points, error, whole, standing: still, handled }
       error,
       fit,
       repaired,
-      placed: views.length,
+      placed: views.length + turned.length,
       total,
       dropped: photos.filter((p) => !placed.has(p.number)).map((p) => p.number),
       outlines: body ? [] : views.filter((v) => !v.carves).map((v) => v.number),

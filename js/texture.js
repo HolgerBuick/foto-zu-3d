@@ -80,7 +80,8 @@ export function paint({ positions, normals, indices }, views, grid, tell = () =>
       const length = Math.hypot(dir[0], dir[1], dir[2]);
       for (let k = 0; k < 3; k++) dir[k] /= length;
       const dot = dir[0] * n[0] + dir[1] * n[1] + dir[2] * n[2];
-      if (dot < 0.08 || blocked(p, dir)) continue;
+      // A photo of the object turned over gives its underside and nothing else.
+      if (dot < 0.08 || (views[i].underside && n[1] > -0.7 * Math.hypot(...n)) || blocked(p, dir)) continue;
       // Close to the outline the photo mixes object and background.
       const view = views[i];
       apply(view.P, p[0], p[1], p[2], q);

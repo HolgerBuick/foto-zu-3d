@@ -6,10 +6,11 @@
 // fixed phone and one full turn in order. What follows is the same for both.
 import { byHandle } from './sfm/handled.js';
 import { clearness, empty, handle, openness, rimmed, roomFor, shape as shapeRound } from './round.js';
+import { turnedOver, underside } from './under.js';
 import { carve, closeBehind, cut, flatten, hollow, sweep } from './carve.js';
 import { deepen, measure } from './depth.js';
 import { makeCrew } from './crew.js';
-import { FITS, arrange, findSpots } from './sfm/arrange.js';
+import { FITS, arrange, findSpots, neighboursOf } from './sfm/arrange.js';
 import { compare } from './sfm/match.js';
 import { marry, search, settle } from './sfm/looks.js';
 import { map } from './sfm/mapper.js';
@@ -161,8 +162,10 @@ const spread = (list, most) => (list.length <= most ? list : Array.from({ length
 //   views: as for carve(), plus eye, tex and `clear` (outline without hands);
 //   `carves: false` = only for the surface
 //   cameras: [{ height, distance }] from which the flat ends are judged
-async function build({ views, space, floor, body, cameras, upright, neighbours, report }, options, progress, crew) {
-  if (body) return round({ views, space, body, neighbours, report }, options, progress, crew);
+async function build({ views, space, floor, body, cameras, upright, neighbours, report, turned }, options, progress, crew) {
+  if (body) return round({ views, space, body, neighbours, report, turned }, options, progress, crew);
+  // Of something else, photos of it lying another way cannot be used yet.
+  if (turned?.length) report.dropped = [...report.dropped, ...turned.map((v) => v.number)].sort((a, b) => a - b);
   const carving = views.filter((v) => v.carves !== false);
   // Where the outlines contradict each other, a few of them are wrong and must not take
   // away what all others show. Cameras found from outlines alone are never quite right.
@@ -197,8 +200,28 @@ async function build({ views, space, floor, body, cameras, upright, neighbours, 
 
 // A round body, see round.js. Reflections do not matter here: comparing photos is only
 // asked whether the inside is empty.
-export async function round({ views, space, body, neighbours, report }, options, progress, crew) {
-  const grip = handle(body, views);
+// turned: photos of it lying another way, their cameras fitting the surroundings.
+export async function round({ views, space, body, neighbours, report, turned = [] }, options, progress, crew) {
+  // Turned over while taking pictures? Those photos must not be taken for the sides;
+  // one of them gives the underside.
+  const over = turnedOver(body, views);
+  let grip;
+  let bottom = null;
+  if (over.some(Boolean)) {
+    const rest = { views: views.filter((_, i) => !over[i]), body: { ...body, shadows: body.shadows.filter((_, i) => !over[i]) } };
+    grip = handle(rest.body, rest.views);
+    bottom = underside(rest.body, grip, [...views.filter((_, i) => over[i]), ...turned], false);
+    if (bottom) {
+      ({ views, body } = rest);
+      neighbours = neighboursOf(views.map((v) => v.eye), views.map((v) => !!v.lined));
+    }
+  }
+  if (!bottom) {
+    grip = handle(body, views);
+    bottom = turned.length ? underside(body, grip, turned, true) : null;
+    if (turned.length && !bottom) report.dropped = [...report.dropped, ...turned.map((v) => v.number)].sort((a, b) => a - b);
+  }
+  report.underside = bottom?.number;
   const { min, max } = grip ? roomFor(grip, body, space) : space;
   const step = Math.max(...[0, 1, 2].map((k) => max[k] - min[k])) / options.resolution;
   const size = [0, 1, 2].map((k) => Math.ceil((max[k] - min[k]) / step) + 5);
@@ -215,15 +238,17 @@ export async function round({ views, space, body, neighbours, report }, options,
   }
   report.open = open;
   // Glass is no help when looking for its inside; a wide top is telling enough.
-  report.glass = report.clear > 0.35;
+  // Plain glazed china can reach 0.36: the table mirrors in it.
+  report.glass = report.clear > 0.45;
   const most = Math.max(...body.radii);
-  if (body.radii.at(-4) > 0.5 * most && (open > 0.3 || report.glass || options.hollow || views.some((v) => v.lined))) {
+  // Something with a handle and a wide top is a cup, open even if no photo could tell.
+  if (body.radii.at(-4) > 0.5 * most && (open > 0.3 || report.glass || grip || options.hollow || views.some((v) => v.lined))) {
     body = rimmed(body);
     shapeRound(body, grid, views, grip);
     empty(body, grid);
   }
   progress('surface', 0);
-  const model = paint(toMesh(grid), bare(views), grid, (f) => progress('surface', 0.1 + 0.9 * f), body);
+  const model = paint(toMesh(grid), bottom ? [...bare(views), bottom] : bare(views), grid, (f) => progress('surface', 0.1 + 0.9 * f), body);
   face(model, views.map((v) => v.eye));
   centre(model);
   model.report = report;

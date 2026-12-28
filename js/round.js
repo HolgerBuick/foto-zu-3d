@@ -112,7 +112,7 @@ function straighten(axis, sides, heights, radii) {
 }
 
 // Which pixels of a photo the turned body covers, at 1/S of its size.
-function shadow(v, { x, z, a, b }, heights, radii, S) {
+export function shadow(v, { x, z, a, b }, heights, radii, S) {
   const w = Math.floor(v.width / S);
   const h = Math.floor(v.height / S);
   const on = new Uint8Array(w * h);

@@ -85,7 +85,7 @@ assert.ok(!isRound(crate, n, 360), 'box taken for round');
 
 const painted = clearness(body, views);
 const glass = clearness(body, photograph(mug, { glass: true }));
-assert.ok(painted < 0.35 && glass > 0.35, `see-through: glass ${glass}, painted ${painted}`);
+assert.ok(painted < 0.45 && glass > 0.45, `see-through: glass ${glass}, painted ${painted}`);
 
 const model = { positions: new Float32Array(9).map((_, i) => i % 4), normals: new Float32Array(9), uvs: new Float32Array(6), indices: new Uint32Array([0, 1, 2]), steady: new Uint8Array(3) };
 const file = toGlb(model, new Uint8Array([1, 2, 3]));
