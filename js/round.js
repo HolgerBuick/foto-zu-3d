@@ -8,6 +8,7 @@ import { sample, signedDistance } from './calibrate.js';
 const LAYERS = 160;
 const AROUND = 24; // points per ring
 const LENIENT = 0.35; // share of outlines that may be wrong at a height
+const SIDEWAYS = Math.tan((30 * Math.PI) / 180); // cameras lower than this see a handle well
 const turn = Array.from({ length: AROUND }, (_, k) => [Math.cos((2 * Math.PI * k) / AROUND), Math.sin((2 * Math.PI * k) / AROUND)]);
 
 // Axis: { x, z, a, b } = the point (x + a * y, y, z + b * y) at every height y.
@@ -374,7 +375,17 @@ export function ring({ axis, heights, radii }, points, thick) {
 // thick } (field: distance to its edge in cells), or null.
 export function handle(body, views) {
   if (body.ring) return ring(body, body.ring.points, body.ring.thick);
-  const { axis, heights, radii, shadows } = body;
+  const all = bowIn(body, views);
+  // Seen from the side a handle stands out against what is behind. From further above it
+  // lies against the object itself or its underlay, and many such photos can drown the
+  // few that show it well.
+  const flat = views.flatMap(({ eye: [x, y, z] }, k) => (y < SIDEWAYS * Math.hypot(x, z) ? [k] : []));
+  if (flat.length < 8 || flat.length === views.length) return all;
+  const side = bowIn({ ...body, shadows: flat.map((k) => body.shadows[k]) }, flat.map((k) => views[k]));
+  return side && (!all || side.value > 2 * all.value) ? side : all;
+}
+
+function bowIn({ axis, heights, radii, shadows }, views) {
   const most = Math.max(...radii);
   const low = heights[0];
   const wall = (y) => radii[Math.max(0, Math.min(radii.length - 1, Math.round((y - low) / (heights[1] - heights[0]))))];
